@@ -1,0 +1,7 @@
+[out:json][timeout:90][bbox:19.6943,-101.2060,19.7102,-101.1745];
+(way[highway];node[highway~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
+node[amenity~"^(bench|fountain|cafe|restaurant|bar|telephone|waste_basket|bicycle_parking)$"];way[amenity=fountain];
+nwr[tourism=artwork];nwr[historic];node[shop];way[building][name];relation[building][name];
+way[leisure~"park|garden"];relation[leisure~"park|garden"];way[place=square];relation[place=square];
+way[landuse=grass];way[man_made];way[building~"roof|kiosk"];way[covered];way["building:part"];nwr[name~"Portal|Kiosco|Quiosco",i];);
+out geom;

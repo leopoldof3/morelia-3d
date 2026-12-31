@@ -1,0 +1,9 @@
+[out:json][timeout:90][bbox:19.60,-101.33,19.80,-101.06];
+(
+  wr[amenity~"^(school|kindergarten|college|university|hospital|clinic|place_of_worship|marketplace|bus_station|prison|courthouse|townhall|community_centre|cinema|theatre|events_venue|conference_centre)$"];
+  wr[shop~"^(mall|supermarket|wholesale|department_store|doityourself|car|furniture|hardware|trade)$"];
+  wr[landuse~"^(residential|commercial|retail|industrial|education|military|religious|farmland|construction)$"];
+  wr[office];wr[tourism~"^(hotel|motel|museum)$"];wr[leisure~"^(sports_centre|stadium|fitness_centre)$"];
+  node[place~"^(suburb|neighbourhood|quarter)$"];wr[place~"^(suburb|neighbourhood|quarter)$"];
+);
+out body geom;

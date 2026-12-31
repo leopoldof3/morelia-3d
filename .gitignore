@@ -1,0 +1,8 @@
+node_modules/
+dist/
+data/raw/
+.DS_Store
+__pycache__/
+# Salidas de Blender; las que usa el visor están en web/public/modelos
+pipeline/modelos/**/*.glb
+pipeline/modelos/**/hojas/

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Morelia 3D</title>
+    <meta name="description" content="Recorre toda la ciudad de Morelia en 3D: la Catedral, el acueducto, las colonias y los cerros. Busca tu calle y mírala de día o de noche.">
+    <link rel="icon" href="./icono.svg">
+    <link rel="preload" href="./data/indice.json" as="fetch" crossorigin>
+    <link rel="preload" href="./data/relieve.json" as="fetch" crossorigin>
+  </head>
+  <body>
+    <canvas id="vista" tabindex="0" aria-label="Mapa 3D de Morelia"></canvas>
+    <div id="nombres" aria-hidden="true"></div>
+    <div id="etiquetas"></div>
+    <header><h1><button id="inicio" title="Volver al centro">Morelia 3D</button></h1>
+      <div id="buscador">
+        <input type="search" placeholder="Busca tu calle o un lugar" aria-label="Busca una calle o un lugar" role="combobox" aria-expanded="false" aria-controls="hallazgos" aria-autocomplete="list" autocomplete="off" spellcheck="false">
+        <ul id="hallazgos" role="listbox" aria-label="Resultados" hidden></ul>
+      </div>
+    </header>
+    <div id="reloj" role="group" aria-label="Hora del día">
+      <button id="corre-dia" aria-label="Ver pasar el día" aria-pressed="false" title="Ver pasar el día"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ver" d="M8 5.5v13l11-6.5z"/><path class="alto" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+      <input id="hora" type="range" min="0" max="1435" step="5" aria-label="Hora">
+      <output id="dice-hora" for="hora"></output>
+    </div>
+    <div id="mandos">
+      <button id="norte" title="Norte arriba" aria-label="Poner el norte arriba"><svg viewBox="0 0 24 24" aria-hidden="true"><g id="aguja"><path class="n" d="M12 2.5 15.6 12H8.4z"/><path class="s" d="M12 21.5 8.4 12h7.2z"/></g></svg></button>
+      <div class="grupo">
+        <button id="acerca" title="Acercar" aria-label="Acercar"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="raya" d="M12 5v14M5 12h14"/></svg></button>
+        <button id="aleja" title="Alejar" aria-label="Alejar"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="raya" d="M5 12h14"/></svg></button>
+      </div>
+      <div class="grupo" role="group" aria-label="Tipo de vista">
+        <button id="relieve" title="Vista en relieve" aria-pressed="true">3D</button>
+        <button id="plano" title="Plano desde arriba" aria-pressed="false">2D</button>
+      </div>
+      <button id="vida" title="Autos y gente en movimiento" aria-label="Autos y gente en movimiento"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="raya" d="M4 16v-3.4l2-5h12l2 5V16M4 12.6h16M4 16h16v2.4h-2.6V16M4 16v2.4h2.6V16"/></svg></button>
+      <button id="toda" title="Toda la ciudad" aria-label="Toda la ciudad"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="raya" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    </div>
+    <i id="aqui" hidden></i>
+    <div id="panel">
+      <section id="ficha" aria-live="polite" hidden><h2></h2><p></p><button id="cerrar" aria-label="Cerrar">×</button></section>
+      <div id="rutas" role="group" aria-label="Recorridos" hidden></div>
+      <nav id="lugares" aria-label="Lugares" hidden><div id="tipos" role="group" aria-label="Tipo de lugar"></div><div id="lista"></div></nav>
+      <div id="barra"><button id="abre-rutas" aria-expanded="false" aria-controls="rutas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="raya" cx="6" cy="18" r="2.2"/><circle class="raya" cx="18" cy="6" r="2.2"/><path class="raya" d="M8.4 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h7.6"/></svg>Recorridos</button><button id="abre-lugares" aria-expanded="false" aria-controls="lugares"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="raya" d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle class="raya" cx="12" cy="10" r="2.3"/></svg>Lugares</button></div>
+      <section id="reproductor" aria-label="Recorrido" hidden>
+        <p><span id="ruta"></span><span id="donde"></span></p>
+        <h2 id="parada" aria-live="polite"></h2>
+        <p id="dato"></p>
+        <div id="pista"><input id="avance" type="range" min="0" max="1000" value="0" aria-label="Avance del recorrido"><span id="marcas" aria-hidden="true"></span></div>
+        <div id="botones">
+          <button id="previa" aria-label="Parada anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.6v14H6zM19 5v14L9.6 12z"/></svg></button>
+          <button id="pausa" aria-label="Pausar"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ver" d="M8 5.5v13l11-6.5z"/><path class="alto" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+          <button id="siguiente" aria-label="Parada siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 5H18v14h-2.6zM5 5v14l9.4-7z"/></svg></button>
+          <button id="rapidez" aria-label="Cambiar velocidad">1×</button>
+          <button id="salir">Salir</button>
+        </div>
+      </section>
+      <details id="creditos">
+        <summary>© colaboradores de OpenStreetMap y otras fuentes</summary>
+        <p>Las huellas vienen de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Microsoft y Google, reunidas por <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a> (ODbL). La mayoría de las alturas son estimaciones por satélite de <a href="https://sites.research.google/gr/open-buildings/temporal/">Open Buildings 2.5D Temporal</a>, Google, 2023 (CC BY 4.0). Los colores, las ventanas, los locales, el tráfico y la gente son una representación, no datos en vivo. Los monumentos son interpretaciones propias.</p>
+        <p>Suelo y vegetación: contiene datos modificados de Copernicus Sentinel-2, 2025 y 2026. Relieve: INEGI, modelo digital de elevación de tipo terreno de 5 m. Cerros del horizonte: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 y © Airbus Defence and Space GmbH 2014-2018, provisto por la Unión Europea y la ESA. Medidas de la Catedral: <a href="https://www.analesiie.unam.mx/index.php/analesiie/article/download/1402/1389/1407">Manuel González Galván, Anales del IIE, UNAM</a>.</p>
+      </details>
+    </div>
+    <div id="carga" role="status">Levantando Morelia…</div>
+    <noscript>Este mapa necesita JavaScript y WebGL 2.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
