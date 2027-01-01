@@ -28,10 +28,10 @@
     "INEGI, modelo de elevación de 5 m y DENUE",
     "Copernicus Sentinel-2, 2025 y 2026",
     "Copernicus DEM GLO-30",
-    "Esri World Imagery, para ubicar algunos modelos",
+    "Esri World Imagery, contornos de algunos modelos",
     "Poly Haven, texturas CC0",
     "Manuel González Galván, Anales del Instituto de Investigaciones Estéticas, UNAM"
   ],
-  "license": "Código y modelos MIT. Base urbana ODbL 1.0. Alturas CC BY 4.0. Imagen y relieve según los términos de Copernicus.",
+  "license": "Código y modelos MIT, salvo los contornos trazados sobre World Imagery, que siguen los términos de Esri. Base urbana ODbL 1.0. Alturas CC BY 4.0. Imagen y relieve según los términos de Copernicus e INEGI.",
   "status": "beta"
 }
