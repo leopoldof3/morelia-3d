@@ -1,28 +1,33 @@
 import * as THREE from 'three'
 import { MapControls } from 'three/addons/controls/MapControls.js'
 import './estilo.css'
+import { Andar } from './andar'
 import { Avenidas, type DatosAvenidas } from './avenidas'
+import { arboleda, troncos, Vivero } from './arboles'
 import { abreEstacionados, type Estacionados } from './autos'
 import { conectaBuscador } from './buscador'
 import { Camara, FOV, type Pose } from './camara'
 import { Centro } from './centro'
 import { ambiente, diceHora, leeHora, PREDETERMINADAS } from './cielo'
 import { Ciudad } from './ciudad'
-import { abreMalla, AREA, altura, cargar, type Indice, type Relieve } from './datos'
+import { abreMalla, AREA, altura, alturaPlana, cargar, cargarBin, esquina, LADO, type Indice, type Relieve } from './datos'
 import { LUGARES, NEGOCIOS, TIPOS, VISTAS, type Lugar } from './lugares'
 import { lente, materiales } from './materiales'
 import { Conocidos } from './conocidos'
 import { Constructores } from './constructores'
+import { Esculturas } from './esculturas'
 import { Entorno } from './entorno'
 import { monumentos } from './monumentos'
 import { Paseo } from './paseo'
 import type { DatosPlazas } from './modernos'
 import { encima, Nombres, type Caja, type DatosNombres } from './nombres'
 import { Recorridos, type Ruta } from './recorridos'
-import { abreRecursos, leeModelo } from './recursos'
+import { abreRecursos, leeModelo, primeraVista, yaSeVe } from './recursos'
+import { Solidos } from './solidos'
 import { horizonte } from './terreno'
 import { cargaMateriales } from './textura'
-import { abreVehiculos, une } from './vehiculos'
+import { abreVehiculos, type Bulto, une } from './vehiculos'
+import { abreGente } from './gente'
 import type { DatosCentro } from './trafico'
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
@@ -39,6 +44,8 @@ async function iniciar() {
   abreMalla(relieve.lejos)
   const suelo = (x: number, y: number) => altura(relieve.cerca, x, y)
   const renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('#vista'), antialias: true })
+  // Las hojas dejan en el lienzo el alfa de su orilla: sobre negro no se nota
+  renderer.domElement.style.background = '#000'
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 0.95
@@ -80,16 +87,19 @@ async function iniciar() {
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy())
   abreRecursos(renderer)
   cargaMateriales(movil, maxAniso).then(() => pide()).catch(e => console.error('Sin texturas de materiales', e))
-  const vehiculos = abreVehiculos().catch(e => console.error('Sin modelos de vehículos', e))
-  const mat = materiales(maxAniso), piedra = monumentos(relieve.cerca, sitios, movil)
-  const ciudad = new Ciudad(relieve.cerca, indice, foto, mat, { movil, px: movil ? 1024 : 1536, radio: movil ? 420 : 900, anisotropy: maxAniso, portales: datosCentro.portales.flatMap(p => Array.from({ length: p.length / 2 - 1 }, (_, i) => p.slice(i * 2, i * 2 + 4))), cambio: () => { renovarSombra = true; pide() } })
+  const vehiculos = Promise.all([abreVehiculos().catch(e => console.error('Sin modelos de vehículos', e)), abreGente(() => pide()).catch(e => console.error('Sin gente', e))])
+  const mat = materiales(maxAniso), vivero = new Vivero(movil, mat.calle), hojas = vivero.hojas, piedra = monumentos(relieve.cerca, sitios, movil, sombra => { renovarSombra ||= !!sombra; pide() })
+  const ciudad = new Ciudad(relieve.cerca, indice, foto, mat, { hojas, movil, px: movil ? 1024 : 1536, radio: movil ? 420 : 900, anisotropy: maxAniso, portales: datosCentro.portales.flatMap(p => Array.from({ length: p.length / 2 - 1 }, (_, i) => p.slice(i * 2, i * 2 + 4))), cambio: () => { renovarSombra = true; pide() } })
   leeModelo('./modelos/poste.glb').then(e => { ciudad.poste.copy(une(e)); renovarSombra = true; pide() }).catch(e => console.error('Sin modelo de poste', e))
-  const conocidos = new Conocidos(relieve.cerca, { cantera: piedra.materiales[0], tosco: piedra.materiales[1], liso: piedra.liso, muro: piedra.muro, vidrio: piedra.vidrio }, piedra.finos, movil, mat.arbol)
-  scene.add(cielo, sol, sol.target, horizonte(relieve, ciudad.mapa), ciudad.grupo, piedra.group, conocidos.grupo)
-  const paseo = datosCentro.paseo && new Paseo(relieve.cerca, datosCentro.paseo, piedra.materiales[0], mat.arbol, movil)
+  const conocidos = new Conocidos(relieve.cerca, { cantera: piedra.materiales[0], tosco: piedra.materiales[1], liso: piedra.liso, muro: piedra.muro, vidrio: piedra.vidrio }, piedra.finos, movil, hojas)
+  scene.add(cielo, sol, sol.target, horizonte(relieve, ciudad.mapa), ciudad.grupo, piedra.group, conocidos.grupo, vivero.grupo)
+  vivero.listo.then(() => { renovarSombra = true; pide() }).catch(e => console.error('Sin árboles', e))
+  const paseo = datosCentro.paseo && new Paseo(relieve.cerca, datosCentro.paseo, piedra.materiales[0], hojas, movil)
   if (paseo) scene.add(paseo.grupo)
-  const constructores = new Constructores(relieve.cerca, mat.arbol, movil, () => { renovarSombra = true; pide() })
-  scene.add(constructores.grupo)
+  scene.add(arboleda(hojas, piedra.plantas))
+  const constructores = new Constructores(relieve.cerca, hojas, () => { renovarSombra = true; pide() })
+  const esculturas = new Esculturas(relieve.cerca, movil, datosCentro.fuentes, () => { renovarSombra = true; pide() })
+  scene.add(constructores.grupo, esculturas.grupo)
 
   let renovarSombra = true, hora = PREDETERMINADAS.dia, luz = ambiente(hora), sucio = true
   const luzSombra = new THREE.Vector3()
@@ -101,6 +111,7 @@ async function iniciar() {
   let centro: Centro | null = null, movimiento = !quieto, antes = 0, tocado = performance.now()
   let parados: Estacionados | null = null
   const nocheAutos = { value: 0 }
+  let andar: Andar | null = null
   // Las avenidas se piden la primera vez que alguien se acerca a una
   let avenidas: Avenidas | null = null, pedidas = false
   const vivo = () => [centro, avenidas?.vida].find(z => z && z.grupo.visible && z.dentro(controls.target.x, -controls.target.z, 150)) ?? null
@@ -126,6 +137,7 @@ async function iniciar() {
     sol.target.position.copy(centroSombra)
     sol.position.copy(luzSombra.copy(luz.luzDe)).multiplyScalar(lejos).add(centroSombra)
     renderer.shadowMap.needsUpdate = true
+    vivero.sombrea(luzSombra, centroSombra, medida)
   }
   const reloj = $<HTMLInputElement>('#hora'), corredia = $<HTMLButtonElement>('#corre-dia')
   let pasaElDia = false, antesDia = 0
@@ -139,17 +151,20 @@ async function iniciar() {
     u.nube.value.copy(v.nube); u.estrellas.value = v.estrellas; u.nublado.value = v.nublado
     entorno.pon(v)
     fog.color.copy(v.velo)
-    mat.fachada.emissiveIntensity = mat.baja.emissiveIntensity = mat.caja.emissiveIntensity = v.ventanas
+    mat.fachada.emissiveIntensity = mat.caja.emissiveIntensity = v.ventanas
     mat.calle.value = v.farolas
     ciudad.luces(v.farolas * 1.5)
     for (const m of piedra.materiales) m.emissiveIntensity = v.cantera
+    piedra.ponRelojes(hora)
     piedra.muro.emissiveIntensity = piedra.liso.emissiveIntensity = v.cantera * 0.3
     piedra.vidrio.emissiveIntensity = v.farolas * 0.8
-    if (centro) centro.noche.value = v.farolas
+    centro?.alumbra(v.farolas)
     paseo?.noche(v.farolas)
     constructores.alumbra(v.farolas)
+    esculturas.alumbra(v.farolas)
     avenidas?.noche(v.farolas)
     nocheAutos.value = v.farolas
+    andar?.alumbra(v.farolas)
     parados?.noche(v.farolas)
     document.documentElement.dataset.hora = v.clase
     const minutos = Math.round(hora * 12) * 5 % 1440, dice = diceHora(minutos / 60)
@@ -203,6 +218,7 @@ async function iniciar() {
   filtra('')
   let recorridos: Recorridos | null = null
   const elige = (l: Lugar | null, directo?: boolean, sinMover = false) => {
+    andar?.sal(false)
     recorridos?.cierra()
     abre(null)
     etiquetas.forEach(e => e.li.setAttribute('aria-pressed', String(e.l === l)))
@@ -242,7 +258,7 @@ async function iniciar() {
       const real = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h
       // Junto a la orilla la etiqueta se recorre para leerse completa
       const x = THREE.MathUtils.clamp(real, e.ancho / 2 + 6, w - e.ancho / 2 - 6), caja: Caja = [x, y - 13, e.ancho, 26]
-      const ver = (!!enRuta || cabe(e.l, d)) && v.z < 1 && d < Math.min(14000, Math.max(2200, camara.distancia * 9)) && real > 0 && real < w && y > 26 && y < h && !puestas.some(p => encima(p, caja))
+      const ver = (!!enRuta || cabe(e.l, d)) && !(andar?.activo && d > 300) && v.z < 1 && d < Math.min(14000, Math.max(2200, camara.distancia * 9)) && real > 0 && real < w && y > 26 && y < h && !puestas.some(p => encima(p, caja))
       e.b.style.visibility = ver ? 'visible' : 'hidden'
       if (!ver) continue
       puestas.push(caja)
@@ -273,14 +289,15 @@ async function iniciar() {
       antesDia = ahora
       pide()
     }
-    controls.update()
-    const o = controls.target
+    if (andar?.activo) andar.paso(ahora)
+    const o = controls.target, suelta = !andar?.manda
+    if (suelta) controls.update()
     const x = THREE.MathUtils.clamp(o.x, AREA.west, AREA.east), z = THREE.MathUtils.clamp(o.z, -AREA.north, -AREA.south)
     camera.position.x += x - o.x; camera.position.z += z - o.z
     o.x = x; o.z = z
-    camera.position.y = Math.max(camera.position.y, suelo(camera.position.x, -camera.position.z) + 3)
+    if (suelta) camera.position.y = Math.max(camera.position.y, suelo(camera.position.x, -camera.position.z) + 3)
     const d = camara.distancia, real = d * camara.razon, plano = camara.aplanado
-    const cercano = THREE.MathUtils.lerp(THREE.MathUtils.clamp(real / 50, 0.5, 60), real * 0.25, plano), fondo = 90000 + plano * real
+    const cercano = suelta ? THREE.MathUtils.lerp(THREE.MathUtils.clamp(real / 50, 0.5, 60), real * 0.25, plano) : camera.near, fondo = 90000 + plano * real
     if (camera.near !== cercano || camera.far !== fondo) { camera.near = cercano; camera.far = fondo; camera.updateProjectionMatrix() }
     lente.value = camara.razon
     cielo.visible = plano < 0.5
@@ -305,39 +322,85 @@ async function iniciar() {
     }
     cielo.position.copy(camera.position)
     constructores.mira(ojo)
+    esculturas.mira(ojo)
+    piedra.santos.mira(ojo)
     if (avenidas) {
       avenidas.grupo.visible = d < 2600
       if (d < 2600 && !vuelo) avenidas.sigue(ciudad.cercanos)
+      avenidas.bulevar.mira(ojo)
     } else if (!pedidas && d < 2600 && !vuelo && indice.avenidas.some(k => ciudad.cercanos.has(k))) {
       pedidas = true
       Promise.all([cargar('avenidas.json').then(r => r.json() as Promise<DatosAvenidas>), vehiculos]).then(([v]) => {
-        avenidas = new Avenidas(relieve.cerca, v, mat.arbol, movil, () => { renovarSombra = true; pide() })
+        avenidas = new Avenidas(relieve.cerca, v, hojas, movil, () => { renovarSombra = true; pide() })
         scene.add(avenidas.grupo)
         Object.assign(window, { avenidas })
         ponHora(hora)
       }).catch(e => console.error('Sin avenidas', e))
     }
     for (const z of [centro, avenidas?.vida]) if (z) {
-      z.mira(ojo)
+      z.mira(ojo, camera)
       z.grupo.visible = d < 2600 && z.dentro(o.x, -o.z, z === centro ? 900 : 600)
       if (z.grupo.visible && !vuelo && z.enfoca(o.x, -o.z)) renovarSombra = true
     }
     if (anima) {
-      if (antes) vivo()?.paso((ahora - antes) / 1000)
+      if (antes) { vivo()?.paso((ahora - antes) / 1000); vivero.sopla((ahora - antes) / 1000) }
       antes = ahora
       pide()
     } else antes = 0
     if (parados) {
-      parados.mira(ojo)
+      parados.mira(ojo, camera)
       parados.grupo.visible = d < 1300
       if (parados.grupo.visible && !vuelo && parados.enfoca(o.x, -o.z)) renovarSombra = true
     }
+    const nuevos = renovarSombra
     sombra()
+    vivero.mira(camera, ojo, nuevos)
     nombres?.prepara(camera, o, d)
     renderer.render(scene, camera)
     colocaEtiquetas()
     recorridos?.marca(camera)
   }
+  // A pie o en auto: lo que estorba sale de lo mismo que se dibuja
+  const zonas = () => [centro, avenidas?.vida].filter(z => !!z && z.grupo.visible) as Centro[]
+  const trazas = (x: number, y: number, radio: number) => [...ciudad.trazas].filter(([k]) => { const [a, b] = esquina(k); return x > a - radio && x < a + LADO + radio && y > b - radio && y < b + LADO + radio }).map(t => t[1])
+  const cubre = (anillos: number[][], x: number, y: number) => {
+    let d = false
+    for (const l of anillos) for (let i = 0, p = l.length - 2; i < l.length; p = i, i += 2) if (l[i + 1] > y !== l[p + 1] > y && x < l[i] + (y - l[i + 1]) / (l[p + 1] - l[i + 1]) * (l[p] - l[i])) d = !d
+    return d
+  }
+  const solidos = new Solidos(() => [ciudad.grupo, piedra.group, conocidos.grupo, constructores.grupo, esculturas.grupo, paseo?.grupo, centro?.grupo, avenidas?.grupo].filter(g => !!g) as THREE.Object3D[])
+  const andador = new Andar({
+    suelo: (x, y) => alturaPlana(relieve.cerca, x, y), solidos,
+    zanja: (x, y) => trazas(x, y, 0).some(t => t.zanjas.some(a => cubre(a, x, y))),
+    quieto: (x, y, radio) => {
+      const cerca = ([a, b]: Bulto) => Math.hypot(a - x, b - y) < radio
+      return [...zonas().flatMap(z => z.quieto(x, y, radio)), ...troncos.cerca(x, -y, radio).map(([a, b, r]): Bulto => [a, -b, r]), ...trazas(x, y, radio).flatMap(t => t.postes.filter(cerca)), ...(parados?.puestos.filter(cerca) ?? [])]
+    },
+    enMarcha: (x, y, h, radio, gente) => zonas().flatMap(z => z.enMarcha(x, y, h, radio, gente)),
+    lugares: (x, y, radio) => {
+      // Los carriles del tráfico; donde no hay, el lado derecho de cada calle
+      const o = zonas().flatMap(z => z.lugares(x, y, radio))
+      for (const t of trazas(x, y, radio)) for (const [ancho, l] of t.calles) for (let i = 2; i < l.length; i += 2) {
+        const dx = l[i] - l[i - 2], dy = l[i + 1] - l[i - 1], largo = Math.hypot(dx, dy), ux = dx / largo, uy = dy / largo
+        for (let s = 3; s < largo - 3; s += 6) { const a = l[i - 2] + ux * s + uy * ancho / 4, b = l[i - 1] + uy * s - ux * ancho / 4; if (Math.hypot(a - x, b - y) < radio) o.push([a, b, Math.atan2(uy, ux), 0]) }
+      }
+      return o
+    },
+    lista: () => !ciudad.faltan && !conocidos.faltan && !!centro && !!parados,
+    avisa: i => { for (const z of [centro, avenidas?.vida]) if (z) z.intruso = i },
+    cambia: modo => {
+      recorridos?.cierra()
+      abre(null)
+      ficha.hidden = true
+      if (camara.plano) ponPlano(false, true)
+      document.body.classList.toggle('andando-calle', !!modo)
+      document.body.dataset.modo = modo ?? ''
+      $('#calle').hidden = !modo
+    },
+  }, camara, camera, controls, pide, movil)
+  andar = andador
+  scene.add(andador.grupo)
+  vehiculos.then(() => { andador.abre(); $<HTMLButtonElement>('#a-pie').disabled = $<HTMLButtonElement>('#en-auto').disabled = false })
   controls.addEventListener('change', pide)
   controls.addEventListener('start', () => { camara.suelta(); if (recorridos?.andando) recorridos.anda(false) })
   const ajusta = () => {
@@ -384,13 +447,12 @@ async function iniciar() {
   const lugarPedido = () => LUGARES.find(l => l.id === location.hash.slice(1)) ?? null
   const rutaInicial = pedido()
   elige(lugarPedido(), true)
-  addEventListener('hashchange', () => { const r = pedido(); if (!r || !recorridos?.abre(r)) elige(lugarPedido()) })
+  addEventListener('hashchange', () => { const r = pedido(); andar?.sal(false); if (!r || !recorridos?.abre(r)) elige(lugarPedido()) })
   if (q.has('ciudad')) irA(VISTAS.ciudad, true)
   sucio = false
   cuadro(performance.now())
-  // Las cajas lejanas llegan solas. La portada espera, como máximo unos segundos, el detalle de alrededor.
-  const lejos = ciudad.cargaLejos().catch(e => console.error('Sin edificios lejanos', e))
-  Promise.all([cargar('centro.bin').then(r => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), vehiculos]).then(([b]) => {
+  const lejos = (q.has('ciudad') ? Promise.resolve() : primeraVista).then(() => ciudad.cargaLejos()).catch(e => console.error('Sin edificios lejanos', e))
+  const traza = Promise.all([cargarBin('centro.bin'), vehiculos]).then(([b]) => {
     centro = new Centro(relieve.cerca, datosCentro, b, { movil })
     scene.add(centro.grupo)
     ponHora(hora)
@@ -414,12 +476,16 @@ async function iniciar() {
     if (rutaInicial) recorridos.abre(rutaInicial)
   }).catch(e => { console.error('Sin recorridos', e); $('#abre-rutas').hidden = true })
   cargar('nombres.json').then(r => r.json() as Promise<DatosNombres>).then(d => { nombres = new Nombres(d, suelo, renderer.getContext() as WebGL2RenderingContext, pide); scene.add(nombres.grupo); pide() }).catch(e => console.error('Sin nombres de avenidas', e))
-  const limite = performance.now() + 6000
+  // La portada espera, como máximo unos segundos, el detalle de alrededor. Entonces se pide lo demás; si la red es rápida, también alcanza a entrar antes de levantarla.
+  const espera = (ms: number) => new Promise(r => setTimeout(r, ms)), limite = performance.now() + 6000
   if (q.has('ciudad')) await lejos
-  while ((ciudad.faltan || conocidos.faltan) && performance.now() < limite) await new Promise(r => setTimeout(r, 50))
+  await Promise.race([traza, espera(6000)])
+  while ((ciudad.faltan || conocidos.faltan) && performance.now() < limite) await espera(50)
+  yaSeVe()
+  await Promise.race([lejos, espera(1200)])
   document.body.classList.add('listo')
   // Para medir el visor desde herramientas/verificar.mjs
-  Object.assign(window, { morelia: { info: renderer.info, camera, controls, camara, ciudad, conocidos, suelo } })
+  Object.assign(window, { morelia: { andar, solidos, info: renderer.info, vivero, camera, controls, camara, ciudad, conocidos, suelo } })
 }
 
 iniciar().catch(e => {

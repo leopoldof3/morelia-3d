@@ -1,5 +1,5 @@
 // Comprueba en tamaño de celular la carga, el movimiento, el reposo, el tráfico y la interacción.
-// Uso: node herramientas/comprobar.mjs URL [inicio] [avenidas] [buscador] [controles]. Sin partes corre todas, cada una en su página y a la vez.
+// Uso: node herramientas/comprobar.mjs URL [inicio] [avenidas] [buscador] [controles] [andar]. Sin partes corre todas, cada una en su página y a la vez.
 import { chromium } from 'playwright-core'
 const [url, ...elegidas] = process.argv.slice(2)
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu'] })
@@ -172,6 +172,40 @@ const PARTES = {
     return [{ inicio, norte, plano, cerca, relieve, horas, corrio, rutas, sale, camina, salto, desborde, fuera }, Math.abs(norte.rumbo - 180) < 0.5 && mismo(inicio, norte)
       && plano.cenit < 0.5 && plano.fov < 8 && mismo(plano, norte) && plano.reposo === 0 && cerca.d < plano.d * 0.7 && relieve.cenit > 40 && relieve.fov === 42
       && horas.map(h => h[1]).join() === 'tarde,dia,tarde,tarde,noche' && corrio > 20 && rutas === 5 && sale.donde === 'Parada 1 de 10' && camina.avance > 60 && salto.donde.startsWith('Parada') && salto.reposo === 0 && !desborde && fuera]
+  },
+  // A pie y en auto: entra, avanza con las teclas y con la palanca, no atraviesa casas, y al salir devuelve la cámara
+  async andar({ page, enTresSegundos, llega }) {
+    await page.locator('#vida').tap()
+    const anda = () => page.waitForFunction(() => morelia.andar.fase === 'anda')
+    const lugar = () => page.evaluate(() => [morelia.andar.x, morelia.andar.y])
+    const metros = async mueve => { const a = await lugar(); await mueve(); const b = await lugar(); return Math.round(Math.hypot(a[0] - b[0], a[1] - b[1]) * 10) / 10 }
+    await page.locator('#a-pie').tap(); await anda(); await llega()
+    const pie = { titulo: await page.locator('#como').textContent(), reposo: await enTresSegundos(), metros: await metros(async () => { await page.keyboard.down('KeyW'); await page.waitForTimeout(2000); await page.keyboard.up('KeyW') }) }
+    await page.locator('#sube').tap(); await anda()
+    const { x, y, width, height } = await page.locator('#palanca').boundingBox(), dedo = await page.context().newCDPSession(page), a = { x: x + width / 2, y: y + height / 2 }
+    const toca = (type, touchPoints) => dedo.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const auto = { titulo: await page.locator('#como').textContent(), metros: await metros(async () => { await toca('touchStart', [a]); await toca('touchMove', [{ x: a.x, y: a.y - 50 }]); await page.waitForTimeout(2500); await toca('touchEnd', []) }) }
+    // Medio minuto de manejo a ciegas, con su propio reloj: el centro del auto nunca queda dentro de una casa
+    const casas = await page.evaluate(() => {
+      const a = morelia.andar; let t = performance.now(), dentro = 0
+      const techo = (x, y) => { const p = [[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]]; return p.every(([u, v]) => morelia.solidos.techado(x + u, y + v, a.z + 3)) && morelia.solidos.piso(x, y, a.z + .6) < -1e3 }
+      for (let k = 0; k < 1800; k++) {
+        if (k % 90 === 0) { a.teclas.clear(); a.teclas.add(k % 450 ? 'KeyW' : 'KeyS'); if (k % 270) a.teclas.add(k % 180 ? 'KeyA' : 'KeyD') }
+        a.paso(t += 16.7)
+        if (!(k % 30) && techo(a.x, a.y)) dentro++
+      }
+      a.teclas.clear()
+      return dentro
+    })
+    const desborde = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
+    await page.locator('#deja').tap(); await llega()
+    const fuera = { libre: await page.evaluate(() => !morelia.andar.activo && morelia.controls.enabled && morelia.camera.fov === 42 && document.querySelector('#calle').hidden), reposo: await enTresSegundos() }
+    // Elegir un lugar mientras se anda también saca del modo
+    await page.locator('#en-auto').tap(); await anda()
+    await page.evaluate(() => { location.hash = '#tarascas' }); await llega()
+    const enlace = await page.evaluate(() => !morelia.andar.activo && document.querySelector('#ficha h2').textContent)
+    return [{ pie, auto, casas, desborde, fuera, enlace }, pie.titulo === 'Caminando' && pie.reposo === 0 && pie.metros > 1.5 && auto.titulo === 'Manejando' && auto.metros > 3 && !casas && !desborde
+      && fuera.libre && fuera.reposo === 0 && enlace === 'Las Tarascas']
   },
 }
 const resultados = await Promise.all((elegidas.length ? elegidas : Object.keys(PARTES)).map(async nombre => {

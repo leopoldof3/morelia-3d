@@ -1,8 +1,11 @@
 import * as THREE from 'three'
+import type { Arbol } from './arboles'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { marca, Nichos, type Figura } from './santos'
 import { labrada, Talla } from './talla'
+import { clave, Claro, vano } from './vanos'
 
-export const CANTERA = '#d8b3a1', CLARA = '#e8cfc0', OSCURA = '#bb9482', HUECO = '#4a3a36', TEJA = '#b98a77', BRONCE = '#4d4a40', HIERRO = '#4b4542'
+export const CANTERA = '#d8b3a1', CLARA = '#e8cfc0', OSCURA = '#bb9482', HUECO = '#4a3a36', TEJA = '#b98a77', BRONCE = '#4d4a40', HIERRO = '#4b4542', MADERA = '#6b4632'
 
 /** Normales de 8 bits y colores de 16: la mitad de memoria, sin diferencia a la vista. */
 function compacta(g: THREE.BufferGeometry) {
@@ -16,24 +19,41 @@ function compacta(g: THREE.BufferGeometry) {
   return g
 }
 
+/** Vidrio de farol: en la cantera se prende de noche. */
+export const farola = <G extends THREE.BufferGeometry>(g: G) => { g.userData.luz = true; return g }
+
 /** Piezas en metros, eje local: +x este, +y arriba, +z sur. */
 export class Modelo {
   piezas: THREE.BufferGeometry[] = []
+  /** Árboles y palmas que acompañan al modelo, en coordenadas de la ciudad. Los dibuja el vivero. */
+  plantas: Arbol[] = []
+  /** Carátulas que llevan manecillas: lugar, giro y radio. Las mueve `monumentos` con la hora del visor. */
+  relojes: THREE.Matrix4[] = []
   add(g: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0, giro = 0) {
-    const talla = g.userData.talla as [number, number, number] | undefined
+    const talla = g.userData.talla as [number, number, number] | undefined, lisa = g.userData.luz ? -2.4 : g.userData.lisa ? -2 : -1, claro = g.userData.vano as [Claro, number, number] | undefined
     g = g.index ? g.toNonIndexed() : g
-    // Relieve labrado: repetición de las UV y número de capa, o -1 si la pieza es lisa
-    const uv = g.attributes.uv, t = new Float32Array(g.attributes.position.count * 3)
-    for (let i = 0; i < t.length; i += 3) if (talla) { t[i] = uv.getX(i / 3) * talla[1]; t[i + 1] = uv.getY(i / 3) * talla[2]; t[i + 2] = talla[0] } else t[i + 2] = -1
+    // Relieve labrado: repetición de las UV y número de capa; -1 es piedra sin labrar, -2 no es piedra, -2.4 alumbra de noche y de -3 para abajo es un vano con sus metros
+    const uv = g.attributes.uv, t = new Float32Array(g.attributes.position.count * 3), k = claro && clave(claro, x, y, z)
+    if (k) for (let i = 0, p = g.attributes.position; i < p.count; i++) t.set([p.getX(i), p.getY(i), k], i * 3)
+    else for (let i = 0; i < t.length; i += 3) if (talla) { t[i] = uv.getX(i / 3) * talla[1]; t[i + 1] = uv.getY(i / 3) * talla[2]; t[i + 2] = talla[0] } else t[i + 2] = lisa
     g.setAttribute('talla', new THREE.BufferAttribute(t, 3))
     g.deleteAttribute('uv')
-    g.userData = { labrada: !!talla }
+    g.userData = { labrada: !!talla, vano: !!claro }
     g.rotateY(giro)
     g.translate(x, y, z)
     const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) c.toArray(a, i * 3)
     g.setAttribute('color', new THREE.BufferAttribute(a, 3))
     this.piezas.push(g)
+    return this
+  }
+  /** Un santo de cantera de pie en y, que mira hacia `giro`. `quien` es una figura o un número que la elige. */
+  santo(alto: number, quien: Figura | number, color: string, x: number, y: number, z: number, giro = 0) {
+    this.piezas.push(marca(alto, quien, color).rotateY(giro).translate(x, y, z))
+    return this
+  }
+  reloj(r: number, x: number, y: number, z: number, giro = 0) {
+    this.relojes.push(new THREE.Matrix4().makeRotationY(giro).setPosition(x, y, z).scale(new THREE.Vector3(r, r, r)))
     return this
   }
   caja(w: number, d: number, y0: number, y1: number, x = 0, z = 0, color = CANTERA, giro = 0) {
@@ -74,8 +94,12 @@ export class Modelo {
     g.translate(0, 0, -grueso)
     return this.add(g, color, x, y0, z, giro)
   }
-  /** Puerta o ventana ciega sobre un paño. */
-  vano(w: number, h: number, x: number, y: number, z: number, giro = 0, arco = true) {
+  /** Varilla redonda de pie, sin tapas. */
+  varilla(r: number, y0: number, y1: number, x: number, z: number, color = HIERRO, lados = 6) {
+    return this.add(new THREE.CylinderGeometry(r, r, y1 - y0, lados, 1, true), color, x, (y0 + y1) / 2, z)
+  }
+  /** Puerta o ventana con su marco sobre un paño. */
+  vano(w: number, h: number, x: number, y: number, z: number, giro = 0, arco = true, clase = !arco ? Claro.ventana : w > 2.4 ? Claro.porton : Claro.vitralPunto, madera = MADERA) {
     const forma = (e: number) => {
       const s = new THREE.Shape(), a = w / 2 + e, top = h - (arco ? w / 2 : 0)
       s.moveTo(-a, 0).lineTo(-a, top)
@@ -85,13 +109,21 @@ export class Modelo {
       return s
     }
     const n = [Math.sin(giro), Math.cos(giro)]
-    this.add(new THREE.ExtrudeGeometry(forma(0.35), { depth: 0.18, bevelEnabled: false, curveSegments: 6 }), CLARA, x, y, z, giro)
-    return this.add(new THREE.ShapeGeometry(forma(0), 6), HUECO, x + n[0] * 0.21, y, z + n[1] * 0.21, giro)
+    // Marco hueco con repisa: el paño queda metido y el derrame sigue hacia adentro
+    const aro = forma(Math.min(0.35, w * 0.3)), claro = forma(0)
+    aro.holes.push(new THREE.Path(claro.getPoints(9)))
+    this.add(new THREE.ExtrudeGeometry(aro, { depth: 0.2, bevelEnabled: false, curveSegments: 9 }), CLARA, x, y, z, giro)
+    if (h < 3.2) this.caja(w + 1, 0.34, y - 0.2, y, x + n[0] * 0.17, z + n[1] * 0.17, CLARA, giro)
+    return this.add(vano(new THREE.ShapeGeometry(claro, 9), clase, w, h), madera, x + n[0] * 0.04, y, z + n[1] * 0.04, giro)
   }
   malla(material: THREE.Material, x: number, y: number, norte: number) {
     // Solo la cantera lee la talla
     for (const g of this.piezas) {
-      if (!material.userData.talla) g.deleteAttribute('talla')
+      if (!material.userData.talla) {
+        g.deleteAttribute('talla')
+        // Sin ese material el vano queda como hueco oscuro
+        if (g.userData.vano) { const c = new THREE.Color(HUECO), k = g.attributes.color; for (let i = 0; i < k.count; i++) k.setXYZ(i, c.r, c.g, c.b) }
+      }
       else if (!g.attributes.talla) g.setAttribute('talla', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(-1), 3))
     }
     const m = new THREE.Mesh(compacta(mergeGeometries(this.piezas)), material)
@@ -101,14 +133,24 @@ export class Modelo {
   }
   /** Dos mallas: la forma grande y las piezas chicas, que de lejos se esconden sin que se note. */
   capas(material: THREE.Material, x: number, y: number, norte: number, cual: 'las dos' | 'gruesa' | 'fina' = 'las dos') {
-    const gruesa = new Modelo(), fina = new Modelo(), s = new THREE.Vector3()
+    const gruesa = new Modelo(), fina = new Modelo(), s = new THREE.Vector3(), santos = this.piezas.filter(g => 'santo' in g.userData)
     for (const g of this.piezas) {
+      if ('santo' in g.userData) continue
       g.computeBoundingBox()
       const [, b, c] = g.boundingBox!.getSize(s).toArray().sort((p, q) => p - q)
       ;(c > 2.6 && b > 0.9 ? gruesa : fina).piezas.push(g)
     }
-    return [gruesa, fina].map((m, i) => m.piezas.length && cual !== (i ? 'gruesa' : 'fina') ? m.malla(material, x, y, norte) : null)
+    const mallas = [gruesa, fina].map((m, i) => m.piezas.length && cual !== (i ? 'gruesa' : 'fina') ? m.malla(material, x, y, norte) : null)
+    if (santos.length) mallas[1]?.add(new Nichos(santos, x, y, -norte))
+    return mallas
   }
+}
+/** Anota a qué altura está el suelo bajo cada punto: de noche los reflectores de la cantera alumbran desde ahí. */
+export function alPie(m: THREE.Mesh, suelo: (x: number, y: number) => number) {
+  const p = m.geometry.attributes.position, a = new Float32Array(p.count)
+  for (let i = 0; i < a.length; i++) a[i] = suelo(m.position.x + p.getX(i), -m.position.z - p.getZ(i))
+  m.geometry.setAttribute('pie', new THREE.BufferAttribute(a, 1))
+  return m
 }
 /** Lo que solo se dibuja de cerca, con el punto de la ciudad donde está. */
 export type Fino = { x: number; y: number; m: THREE.Object3D }

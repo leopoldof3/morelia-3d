@@ -42,7 +42,7 @@
       <section id="ficha" aria-live="polite" hidden><h2></h2><p></p><button id="cerrar" aria-label="Cerrar">×</button></section>
       <div id="rutas" role="group" aria-label="Recorridos" hidden></div>
       <nav id="lugares" aria-label="Lugares" hidden><div id="tipos" role="group" aria-label="Tipo de lugar"></div><div id="lista"></div></nav>
-      <div id="barra"><button id="abre-rutas" aria-expanded="false" aria-controls="rutas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="raya" cx="6" cy="18" r="2.2"/><circle class="raya" cx="18" cy="6" r="2.2"/><path class="raya" d="M8.4 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h7.6"/></svg>Recorridos</button><button id="abre-lugares" aria-expanded="false" aria-controls="lugares"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="raya" d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle class="raya" cx="12" cy="10" r="2.3"/></svg>Lugares</button></div>
+      <div id="barra"><button id="abre-rutas" aria-expanded="false" aria-controls="rutas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="raya" cx="6" cy="18" r="2.2"/><circle class="raya" cx="18" cy="6" r="2.2"/><path class="raya" d="M8.4 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h7.6"/></svg>Recorridos</button><button id="abre-lugares" aria-expanded="false" aria-controls="lugares"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="raya" d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle class="raya" cx="12" cy="10" r="2.3"/></svg>Lugares</button><button id="a-pie" disabled title="Recorrer a pie"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="raya" cx="13" cy="4.4" r="1.9"/><path class="raya" d="M12.4 9 11 14.5l3.4 2.6 1 4.4M11 14.5l-1.6 3.6L6.6 21M12.4 9 9 10.4 8 13.6M12.4 9l2.2 2.8 3 .9"/></svg>Caminar</button><button id="en-auto" disabled title="Recorrer en auto"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="raya" cx="12" cy="12" r="8.6"/><circle class="raya" cx="12" cy="12" r="2.2"/><path class="raya" d="M3.8 10.6 9.9 11.4M20.2 10.6l-6.1.8M12 14.2v6.2"/></svg>Manejar</button></div>
       <section id="reproductor" aria-label="Recorrido" hidden>
         <p><span id="ruta"></span><span id="donde"></span></p>
         <h2 id="parada" aria-live="polite"></h2>
@@ -56,12 +56,20 @@
           <button id="salir">Salir</button>
         </div>
       </section>
+      <section id="calle" aria-label="Recorrer la ciudad" hidden>
+        <p><strong id="como" aria-live="polite"></strong><output id="va"></output></p>
+        <p id="teclas"><kbd>W A S D</kbd> o flechas para moverte · arrastra para mirar · <span class="de-pie"><kbd>Mayús</kbd> corre</span><span class="de-auto"><kbd>Espacio</kbd> frena</span></p>
+        <p id="dedos"><span class="de-pie">Con la palanca a la orilla corres</span><span class="de-auto">Con la palanca hacia atrás frenas</span> · arrastra para mirar</p>
+        <div><button id="sube" title="Cambiar entre caminar y manejar (E)"><span class="de-pie">Subir a un auto</span><span class="de-auto">Bajar</span></button><button id="desde" title="Ver desde los ojos (V)" aria-pressed="false">Primera persona</button><button id="otro" title="Cambiar de persona o de auto (C)"><span class="de-pie">Otra persona</span><span class="de-auto">Otro auto</span></button><button id="deja" title="Salir (Esc)">Salir</button></div>
+      </section>
       <details id="creditos">
         <summary>© colaboradores de OpenStreetMap y otras fuentes</summary>
         <p>Las huellas vienen de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Microsoft y Google, reunidas por <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a> (ODbL). La mayoría de las alturas son estimaciones por satélite de <a href="https://sites.research.google/gr/open-buildings/temporal/">Open Buildings 2.5D Temporal</a>, Google, 2023 (CC BY 4.0). Los colores, las ventanas, los locales, el tráfico y la gente son una representación, no datos en vivo. Los monumentos son interpretaciones propias.</p>
         <p>Suelo y vegetación: contiene datos modificados de Copernicus Sentinel-2, 2025 y 2026. Relieve: INEGI, modelo digital de elevación de tipo terreno de 5 m. Cerros del horizonte: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 y © Airbus Defence and Space GmbH 2014-2018, provisto por la Unión Europea y la ESA. Medidas de la Catedral: <a href="https://www.analesiie.unam.mx/index.php/analesiie/article/download/1402/1389/1407">Manuel González Galván, Anales del IIE, UNAM</a>.</p>
       </details>
     </div>
+    <div id="palanca" aria-hidden="true"><i></i></div>
+    <div id="aviso" role="status" hidden></div>
     <div id="carga" role="status">Levantando Morelia…</div>
     <noscript>Este mapa necesita JavaScript y WebGL 2.</noscript>
     <script type="module" src="/src/main.ts"></script>

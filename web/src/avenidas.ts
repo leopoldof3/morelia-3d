@@ -1,17 +1,17 @@
 import * as THREE from 'three'
 import { Centro, superficie } from './centro'
-import { alturaPlana, azar, cargar, esquina, LADO, type Malla } from './datos'
-import { formaArbol } from './materiales'
+import { Bulevar, type DatosBulevar } from './bulevar'
+import { alturaPlana, azar, cargarBin, esquina, LADO, type Malla } from './datos'
+import { arboleda, follaje, type Arbol } from './arboles'
 import { Modelo } from './modelo'
 import { materialMuro } from './modernos'
-import { palma } from './oriente'
 import type { DatosCentro } from './trafico'
 
 /** Puente, rampa o paso a desnivel. Cada estación: x y y en decímetros, altura sobre el suelo en cm y rumbo en milésimas de radián. */
 type Elevado = [medio: number, rojo: number, estaciones: number[], derecha: string, izquierda: string, cubierta: string, pilas: number[], rayas: number[], bloque: string]
-export type DatosAvenidas = DatosCentro & {
-  bloques: string[]; elevados: Elevado[]; peatonales: number[][]; arboles: number[][]; palmas: number[][]; arbustos: number[][]; jardines: number[][]
-  anuncios: number[][]; senales: number[][]; gasolineras: number[][]; juegos: number[][]; surtidores: number[][]; esculturas: [number, number, string][]; arco: [number, number, number]
+export type DatosAvenidas = DatosCentro & DatosBulevar & {
+  bloques: string[]; elevados: Elevado[]; peatonales: Peatonal[]; arboles: number[][]; palmas: number[][]; arbustos: number[][]; jardines: number[][]
+  anuncios: number[][]; senales: number[][]; gasolineras: number[][]
 }
 type V = [number, number, number]
 const lineal = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace)
@@ -144,32 +144,77 @@ function elevado(o: Caras, m: Modelo, [medio, rojo, est, der, izq, cubre, pilas,
   }
 }
 
-/** Paso peatonal elevado, con aros sobre el barandal y escalera en cada punta. */
-function peatonal(m: Modelo, puntos: number[], suelo: Suelo) {
-  const P = Array.from({ length: puntos.length / 2 }, (_, i) => [puntos[i * 2] / 10, puntos[i * 2 + 1] / 10]), Y = Math.max(...P.map(p => suelo(p[0], p[1]))) + 6.3, K = '#7b8b86', B = '#d9d4c8'
-  P.slice(1).forEach((q, i) => {
-    const p = P[i], L = Math.hypot(q[0] - p[0], q[1] - p[1]), a = Math.atan2(q[1] - p[1], q[0] - p[0]), cx = (p[0] + q[0]) / 2, cz = -(p[1] + q[1]) / 2, nx = Math.sin(a), nz = Math.cos(a)
-    m.caja(L + 1, 2.4, Y - 0.35, Y, cx, cz, B, a).caja(L + 1, 0.3, Y - 0.95, Y - 0.35, cx + nx * 0.9, cz + nz * 0.9, K, a).caja(L + 1, 0.3, Y - 0.95, Y - 0.35, cx - nx * 0.9, cz - nz * 0.9, K, a)
-    for (const s of [-1, 1]) for (const h of [0.55, 1.1]) m.caja(L + 1, 0.06, Y + h, Y + h + 0.06, cx + nx * s * 1.15, cz + nz * s * 1.15, K, a)
-    for (let d = 0; d <= L; d += 3) m.add(new THREE.TorusGeometry(1.18, 0.045, 4, 8, Math.PI).scale(1, 2.1, 1).rotateY(Math.PI / 2), K, p[0] + Math.cos(a) * d, Y, -(p[1] + Math.sin(a) * d), a)
-  })
-  for (const [p, q] of [[P[0], P[1]], [P[P.length - 1], P[P.length - 2]]]) {
-    // La escalera baja de lado, a lo largo de la calle
-    const a = Math.atan2(p[1] - q[1], p[0] - q[0]), ux = -Math.sin(a), uy = Math.cos(a), H = Y - suelo(p[0], p[1]), L = H * 1.7
-    m.caja(1.1, 1.1, Y - H - 1, Y - 0.3, p[0], -p[1], B, a)
-    const inclinacion = Math.atan2(H, L), largo = Math.hypot(H, L)
-    for (const lado of [-1, 1]) {
-      const x = p[0] + ux * (1.2 + L / 2) + Math.cos(a) * lado
-      const z = -p[1] - uy * (1.2 + L / 2) - Math.sin(a) * lado
-      for (const h of [.94, -.38]) {
-        m.add(new THREE.BoxGeometry(.09, h > 0 ? .08 : .35, largo + .4).rotateX(-inclinacion), K, x, Y - H / 2 + h, z, a)
+/** Puente peatonal: eje del pasillo y columnas en decímetros, y por cada punta los tramos por los que se baja.
+ * clase: 0 descanso, 1 escalera, 2 rampa. Las alturas van de 100 en el pasillo a 0 en el suelo; el ancho, en cm. */
+type Tramo = [clase: number, x0: number, y0: number, x1: number, y1: number, t0: number, t1: number, ancho: number]
+type Peatonal = { eje: number[]; pilas: number[]; bajadas: Tramo[][] }
+const FIERRO = '#7b8b86', PISO = '#d9d4c8', FRANJA = '#b9b3a6'
+function peatonal(m: Modelo, { eje, pilas, bajadas }: Peatonal, suelo: Suelo) {
+  const [ax, ay, bx, by] = eje.map(v => v / 10), L = Math.hypot(bx - ax, by - ay), a = Math.atan2(by - ay, bx - ax), ux = Math.cos(a), uy = Math.sin(a)
+  let Y = -Infinity
+  for (let k = 0; k <= 10; k++) Y = Math.max(Y, suelo(ax + (bx - ax) * k / 10, ay + (by - ay) * k / 10) + 6.3)
+  /** Barra entre dos puntos, `lado` metros a la izquierda de quien va del primero al segundo; el alto se mide desde la línea. */
+  const barra = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, lado: number, ancho: number, abajo: number, arriba: number, color: string, mas = 0) => {
+    const d = Math.hypot(x1 - x0, y1 - y0), r = Math.atan2(y1 - y0, x1 - x0), k = Math.atan2(z1 - z0, d), h = (arriba - abajo) * Math.cos(k)
+    m.add(new THREE.BoxGeometry(Math.hypot(d, z1 - z0) + mas, h, ancho).rotateZ(k), color, (x0 + x1) / 2 - Math.sin(r) * lado, (z0 + z1) / 2 + (abajo + arriba) / 2, -(y0 + y1) / 2 - Math.cos(r) * lado, r)
+  }
+  const barandal = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, lado = 0) => {
+    const d = Math.hypot(x1 - x0, y1 - y0), r = Math.atan2(y1 - y0, x1 - x0), n = Math.max(1, Math.round(d / 1.5))
+    for (const h of [.42, .76]) barra(x0, y0, z0, x1, y1, z1, lado, .04, h, h + .06, FIERRO)
+    barra(x0, y0, z0, x1, y1, z1, lado, .07, 1.06, 1.13, FIERRO, .06)
+    for (let k = 0; k <= n; k++) { const t = k / n, z = z0 + (z1 - z0) * t; m.caja(.05, .05, z - .1, z + 1.08, x0 + (x1 - x0) * t - Math.sin(r) * lado, -(y0 + (y1 - y0) * t) - Math.cos(r) * lado, FIERRO, r) }
+  }
+  const columna = (x: number, y: number, z: number, w: number, giro: number) => m.caja(w, w, suelo(x, y) - .8, z, x, -y, PISO, giro).caja(w + .5, w + .5, suelo(x, y) - .8, suelo(x, y) + .26, x, -y, FRANJA, giro)
+  // Pasillo: losa, dos trabes, barandal y aros
+  // La losa llega al centro de cada descanso, medio centímetro arriba, para que no quede hueco donde el puente llega sesgado
+  barra(ax, ay, Y, bx, by, Y, 0, 2.4, -.3, .005, PISO)
+  /** Dónde empieza el barandal del pasillo en su costado `lado`, medido desde el centro del descanso: al salir de él y de la boca de la escalera. */
+  const sale = (punta: number, lado: number) => {
+    const [, p, q, e, f] = bajadas[punta][0], g = Math.atan2(f - q, e - p) - a - (punta ? Math.PI : 0), c = Math.cos(g), s = Math.sin(g), l = punta ? -lado : lado
+    const hasta = (v: number, o: number, m: number) => Math.abs(v) < 1e-3 ? 9 : (m - Math.sign(v) * o) / Math.abs(v)
+    const frente = hasta(c, l * s, 1.2), costado = hasta(-s, l * c, 1.2)
+    return c > 0 && frente < costado ? Math.min(3, Math.max(frente, hasta(-s, l * c, 1.1))) : Math.min(frente, costado)
+  }
+  for (const s of [-1, 1]) {
+    const d0 = sale(0, s * 1.16), d1 = sale(1, s * 1.16)
+    barra(ax, ay, Y, bx, by, Y, s * .9, .28, -.95, -.3, FIERRO, -1.2)
+    barandal(ax + ux * d0, ay + uy * d0, Y, bx - ux * d1, by - uy * d1, Y, s * 1.16)
+  }
+  const x0 = ax + ux * 1.2, y0 = ay + uy * 1.2, x1 = bx - ux * 1.2, y1 = by - uy * 1.2
+  for (let n = Math.round((L - 2.4) / 3), k = 0; k <= n; k++) m.add(new THREE.TorusGeometry(1.18, .045, 4, 8, Math.PI).scale(1, 2.1, 1).rotateY(Math.PI / 2), FIERRO, x0 + (x1 - x0) * k / n, Y, -(y0 + (y1 - y0) * k / n), a)
+  for (let k = 0; k < pilas.length; k += 2) { const x = pilas[k] / 10, y = pilas[k + 1] / 10; columna(x, y, Y - 1.2, .7, a); m.caja(.7, 2.3, Y - 1.25, Y - .9, x, -y, PISO, a) }
+  for (const [punta, tramos] of bajadas.entries()) {
+    const pie = tramos[tramos.length - 1], H = Y - suelo(pie[3] / 10, pie[4] / 10) - .12, doble = tramos[2][7] > 250
+    tramos.forEach(([clase, ...v], i) => {
+      const [x0, y0, x1, y1] = v.map(k => k / 10), z0 = Y - H * (1 - v[4] / 100), z1 = Y - H * (1 - v[5] / 100), w = v[6] / 100, d = Math.hypot(x1 - x0, y1 - y0), r = Math.atan2(y1 - y0, x1 - x0), c = Math.cos(r), s = Math.sin(r), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+      if (clase === 0) {
+        m.caja(d, w, z0 - .22, z0, cx, -cy, PISO, r)
+        columna(cx, cy, z0 - .22, i ? .4 : .7, r)
+        // Barandal en los costados que no dan a otro tramo. El pasillo llega a veces sesgado: su ancho queda libre donde caiga
+        const lados: [number, number, number, number, number, number][] = [[x0, y0, x1, y1, w / 2, 1], [x0, y0, x1, y1, -w / 2, 1]], cruza = (x: number, y: number) => [x + s * w / 2, y - c * w / 2, x - s * w / 2, y + c * w / 2] as const
+        if (!i) lados.push([...cruza(x0, y0), 0, 1]); else if (doble) lados.push([...cruza(x1, y1), 0, 1])
+        for (const [p, q, e, f, l] of lados) {
+          const g = Math.atan2(f - q, e - p), lado = l - Math.sign(l) * .04, k = punta ? -1 : 1, N = 24
+          const en = (t: number) => [p + (e - p) * t, q + (f - q) * t] as const
+          const libre = (t: number) => { const [x, y] = en(t), dx = x - Math.sin(g) * lado - cx, dy = y + Math.cos(g) * lado - cy; return !i && (dx * ux + dy * uy) * k > .1 && Math.abs(dy * ux - dx * uy) < 1.12 }
+          for (let n = 0, de = 0; n <= N; n++) {
+            if (n < N && !libre((n + .5) / N)) continue
+            if (n - de > 2) { const [x0, y0] = en(de / N), [x1, y1] = en(n / N); barandal(x0, y0, z0, x1, y1, z0, lado) }
+            de = n + 1
+          }
+        }
+        return
       }
-    }
-    for (let k = 0; k < 18; k++) {
-      const t = (k + 0.5) / 18, x = p[0] + ux * (1.2 + t * L), y = p[1] + uy * (1.2 + t * L)
-      m.caja(2, L / 17, Y - (k + 1) * H / 18 - 0.25, Y - (k + 1) * H / 18, x, -y, B, a)
-      if (k % 3 === 0) for (const s of [-1, 1]) m.caja(0.06, 0.06, Y - (k + 1) * H / 18, Y - (k + 1) * H / 18 + 1.1, x + Math.cos(a) * s, -(y + Math.sin(a) * s), K, a)
-    }
+      if (clase === 1) for (let n = Math.round(d / .3), k = 0; k < n; k++) {
+        const z = z0 + (z1 - z0) * (k + 1) / n, t = (k + .5) / n
+        m.caja(d / n + .02, w - .1, z - .2, z, x0 + (x1 - x0) * t, -(y0 + (y1 - y0) * t), PISO, r)
+      }
+      else {
+        barra(x0, y0, z0, x1, y1, z1, 0, w - .1, -.2, 0, PISO)
+        for (let n = Math.ceil(d / 9), k = 1; k < n; k++) { const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n, z = z0 + (z1 - z0) * k / n - .2; if (z - suelo(x, y) > .7) columna(x, y, z, .35, r) }
+      }
+      for (const l of [-1, 1]) { barra(x0, y0, z0, x1, y1, z1, l * (w / 2 - .04), .08, -.42, .06, FIERRO); barandal(x0, y0, z0, x1, y1, z1, l * (w / 2 - .05)) }
+    })
   }
 }
 
@@ -224,109 +269,48 @@ function gasolinera(m: Modelo, [x, y, a]: number[], suelo: Suelo, i: number) {
   }
   m.caja(0.3, 1.8, b, b + 7.5, ...P(9.5, -5.4), '#f1f0ec', a).caja(0.36, 1.9, b + 5.6, b + 7.4, ...P(9.5, -5.4), K, a)
 }
-function juego(m: Modelo, [x, y, tipo, a]: number[], suelo: Suelo) {
-  const b = suelo(x, y), z = -y, vara = (p: THREE.Vector3, q: THREE.Vector3, r: number, k: string) => {
-    const g = new THREE.CylinderGeometry(r, r, p.distanceTo(q), 5).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.clone().sub(p).normalize()))
-    m.add(g, k, x + (p.x + q.x) / 2, b + (p.y + q.y) / 2, z + (p.z + q.z) / 2)
-  }
-  const V = (a: number, h: number, r: number) => new THREE.Vector3(Math.cos(a) * r, h, Math.sin(a) * r)
-  if (tipo === 0) {
-    // Domo trepador amarillo con nodos
-    const A = Array.from({ length: 6 }, (_, i) => V(i * Math.PI / 3, 0, 2.5)), B = Array.from({ length: 6 }, (_, i) => V(i * Math.PI / 3 + 0.52, 1.7, 2.7)), C = Array.from({ length: 6 }, (_, i) => V(i * Math.PI / 3, 3.1, 1.6)), T = new THREE.Vector3(0, 3.8, 0), K = '#e8a11c'
-    for (let i = 0; i < 6; i++) {
-      const j = (i + 1) % 6
-      for (const [p, q] of [[A[i], B[i]], [A[j], B[i]], [B[i], B[j]], [B[i], C[i]], [B[i], C[j]], [C[i], C[j]], [C[i], T]]) vara(p, q, 0.06, K)
-      m.add(new THREE.SphereGeometry(0.16, 7, 5), K, x + B[i].x, b + B[i].y, z + B[i].z).add(new THREE.SphereGeometry(0.14, 7, 5), K, x + C[i].x, b + C[i].y, z + C[i].z)
-      vara(A[i].clone().multiplyScalar(0.95).setY(0.8), A[j].clone().multiplyScalar(0.95).setY(0.8), 0.02, '#2d2f30'); vara(B[i], new THREE.Vector3(0, 1.6, 0), 0.02, '#2d2f30')
+
+/** Flores sueltas sobre una mata de un metro: discos de cinco pétalos que miran hacia fuera. El color lo pone cada instancia. */
+function ramo() {
+  const pos: number[] = [], color: number[] = [], c = new THREE.Vector3(), t = new THREE.Vector3(), b = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0)
+  for (let i = 0; i < 30; i++) {
+    const a = i * 2.4, sube = 0.15 + 0.83 * ((i * 0.618) % 1), R = Math.sqrt(1 - sube * sube), r = 0.05 + (i % 4) * 0.009, tono = i % 3 ? 1 : 0.8
+    c.set(Math.cos(a) * R, sube, Math.sin(a) * R)
+    t.crossVectors(Y, c).normalize(); b.crossVectors(c, t)
+    // Tres pétalos abiertos, como la bugambilia
+    for (let k = 0; k < 3; k++) for (const [g, l, h] of [[0, 0, 0], [-0.62, 1, 0.3], [0.62, 1, 0.3]]) {
+      const w = i + k * Math.PI * 2 / 3 + g
+      pos.push(...c.toArray().map((v, j) => v * (0.55 + h * r) + (t.getComponent(j) * Math.cos(w) + b.getComponent(j) * Math.sin(w)) * l * r + (j === 1 ? 0.42 : 0)))
+      color.push(tono, tono, tono)
     }
-  } else if (tipo === 1) {
-    // Serpentina roja con red
-    const K = '#c5202c', p = (t: number, s: number) => { const u = (t - 0.5) * 7; return new THREE.Vector3(Math.cos(a) * u + Math.sin(a) * s, 1.3 + Math.sin(t * Math.PI * 3) * 1.2, -Math.sin(a) * u + Math.cos(a) * s) }
-    for (let i = 0; i < 24; i++) {
-      for (const s of [-0.9, 0.9]) vara(p(i / 24, s), p((i + 1) / 24, s), 0.07, K)
-      if (i % 2) vara(p(i / 24, -0.9), p(i / 24, 0.9), 0.02, '#2d2f30')
-    }
-  } else {
-    // Mástil rojo con red cónica
-    vara(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 5, 0), 0.09, '#c5202c')
-    m.add(new THREE.TorusGeometry(2, 0.07, 5, 18).rotateX(Math.PI / 2), '#c5202c', x, b + 0.5, z).add(new THREE.TorusGeometry(1.1, 0.04, 4, 14).rotateX(Math.PI / 2), '#2d2f30', x, b + 2.4, z)
-    for (let i = 0; i < 9; i++) vara(V(i * 0.698, 0.5, 2), new THREE.Vector3(0, 4.7, 0), 0.02, '#2d2f30')
   }
-}
-/** La eme de espejos del parque lineal: dos arcos que se empequeñecen. */
-function eme(m: Modelo, [x, y, a]: number[], suelo: Suelo) {
-  const b = suelo(x, y) + 0.15, giro = a - Math.PI / 2, s = new THREE.Shape(), r = azar(77)
-  s.moveTo(-4.4, 0).lineTo(-3.6, 5.2).lineTo(-2, 5).quadraticCurveTo(0.2, 5, 0.9, 3.8).quadraticCurveTo(2.2, 4.8, 3.4, 3.2).lineTo(3.6, 0).lineTo(2.7, 0).lineTo(2.6, 2.6).absarc(1.9, 2.6, 0.7, 0, Math.PI, false).lineTo(1.2, 0).lineTo(0.2, 0).lineTo(0.1, 2.8).absarc(-0.9, 2.8, 1, 0, Math.PI, false).lineTo(-1.9, 0).closePath()
-  m.add(new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, -0.5), '#2b2932', x, b, -y, giro)
-  // Teselas: solo donde hay muro
-  const muro = s.getPoints(8).map(p => [p.x, p.y]), hay = (u: number, h: number) => { let si = false; for (let i = 0, j = muro.length - 1; i < muro.length; j = i++) if (muro[i][1] > h !== muro[j][1] > h && u < (muro[j][0] - muro[i][0]) * (h - muro[i][1]) / (muro[j][1] - muro[i][1]) + muro[i][0]) si = !si; return si }
-  for (let u = -4.3; u < 3.6; u += 0.27) for (let h = 0.14; h < 5.1; h += 0.27) if (r() < 0.86 && hay(u - 0.1, h - 0.1) && hay(u + 0.1, h + 0.1)) for (const k of [-1, 1]) {
-    const g = new THREE.PlaneGeometry(0.22, 0.22).rotateY(k < 0 ? Math.PI : 0).translate(u, h, k * 0.52)
-    m.add(g, ['#b7a9c9', '#93a9c4', '#c9a79b', '#d8d2dc', '#8b86a8'][Math.floor(r() * 5)], x, b, -y, giro)
-  }
-}
-/** Esculturas mapeadas en OSM. La posición y el nombre son reales; la figura es una interpretación sencilla. */
-function escultura(m: Modelo, [x, y, nombre]: [number, number, string], suelo: Suelo) {
-  const b = suelo(x, y) + 0.15, z = -y, K = '#5a5f66'
-  m.caja(1.8, 1.8, b - 0.4, b + 0.6, x, z, '#cfc7ba')
-  const t = b + 0.6
-  if (/perro/i.test(nombre)) {
-    m.caja(1.6, 0.6, t + 0.8, t + 1.4, x, z, K).caja(0.55, 0.5, t + 1.3, t + 2, x + 0.95, z, K).caja(0.4, 0.3, t + 1.4, t + 1.65, x + 1.35, z, K).caja(0.12, 0.12, t + 1.3, t + 2, x - 0.85, z, K)
-    for (const u of [-0.65, 0.65]) for (const v of [-0.2, 0.2]) m.caja(0.17, 0.17, t, t + 0.85, x + u, z + v, K)
-  } else if (/buho|búho/i.test(nombre)) {
-    m.add(new THREE.SphereGeometry(0.75, 10, 8).scale(1, 1.5, 0.85), '#8a6b47', x, t + 1.1, z).add(new THREE.SphereGeometry(0.62, 10, 8), '#9b7a52', x, t + 2.3, z)
-    for (const s of [-1, 1]) for (const k of [-1, 1]) m.add(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 10).rotateX(Math.PI / 2), '#f3dc8a', x + s * 0.24, t + 2.4, z + k * 0.58).add(new THREE.ConeGeometry(0.14, 0.4, 5), '#8a6b47', x + s * 0.38, t + 2.95, z)
-  } else if (/mariposa/i.test(nombre)) {
-    m.prisma(0.08, 6, t, t + 2.4, x, z, K)
-    for (const s of [-1, 1]) m.add(new THREE.CylinderGeometry(0.95, 0.95, 0.07, 12).rotateX(Math.PI / 2).scale(0.8, 1.1, 1).rotateY(s * 0.45), '#e38a24', x + s * 0.8, t + 2.3, z).add(new THREE.CylinderGeometry(0.6, 0.6, 0.07, 12).rotateX(Math.PI / 2).rotateY(s * 0.45), '#2d2a2a', x + s * 0.6, t + 1.2, z)
-  } else {
-    m.add(new THREE.TorusGeometry(1.1, 0.2, 7, 20), '#c5202c', x, t + 1.3, z).add(new THREE.TorusGeometry(0.75, 0.16, 7, 18).rotateY(1.2), '#c5202c', x + 0.2, t + 2.4, z)
-  }
-}
-/** Glorieta con fuente de surtidores altos. */
-function surtidor(m: Modelo, [x, y]: number[], suelo: Suelo) {
-  const b = suelo(x, y), z = -y
-  m.prisma(6.6, 30, b - 0.4, b + 0.75, x, z, '#c9b7a6').prisma(6.1, 30, b + 0.75, b + 0.78, x, z, '#79b9c6')
-  for (let i = 0; i < 14; i++) {
-    const a = i * Math.PI / 7, R = i % 2 ? 4.6 : 2.6, h = i % 2 ? 2.8 : 5.2
-    m.add(new THREE.ConeGeometry(0.34, h, 6, 1, true), '#e8f3f6', x + Math.cos(a) * R, b + 0.7 + h / 2, z + Math.sin(a) * R).add(new THREE.ConeGeometry(0.5, h * 0.35, 6, 1, true).rotateX(Math.PI), '#dcecf1', x + Math.cos(a) * R, b + 0.7 + h * 0.86, z + Math.sin(a) * R)
-  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3))
+  g.computeVertexNormals()
+  return g
 }
 
 /** García de León, Ventura Puente, Enrique Ramírez y el Periférico: superficies por bloque, puentes, plantas y tráfico. */
 export class Avenidas {
   grupo = new THREE.Group()
   vida: Centro
+  bulevar: Bulevar
   private hechos = new Map<string, THREE.Group | null>()
   private bloques: Set<string>
   private muro = materialMuro(2.4)
   private rotulo = rotulo()
   private planta = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })
-  private jardin: THREE.BufferGeometry
-  private arbol: THREE.BufferGeometry; private palma: THREE.BufferGeometry; private mata: THREE.BufferGeometry
+  private flores: THREE.BufferGeometry
   constructor(private relieve: Malla, private d: DatosAvenidas, private hojas: THREE.Material, movil: boolean, private cambio: () => void) {
     this.bloques = new Set(d.bloques)
     this.vida = new Centro(relieve, d, null, { movil, rapidez: 1.45, gente: 0.45 })
-    this.arbol = formaArbol(movil)
-    const p = new Modelo(), q = new Modelo()
-    palma(p, 0, 0, 0, 8)
-    this.palma = p.malla(this.planta, 0, 0, 0).geometry
-    // Bugambilia
-    q.add(new THREE.IcosahedronGeometry(0.9, 1).scale(1.1, 0.8, 1), '#5f7f42', 0, 0.55, 0)
-    for (let i = 0; i < 18; i++) q.add(new THREE.IcosahedronGeometry(.19 + .06 * Math.sin(i), 0), ['#c22d74', '#d84a8a', '#a8235f'][i % 3], Math.cos(i * 2.4) * (.87 - (i % 4) * .16), .7 + (i % 4) * .19, Math.sin(i * 2.4) * (.8 - (i % 4) * .15))
-    this.mata = q.malla(this.planta, 0, 0, 0).geometry
-    const jardin = new Modelo()
-    jardin.add(new THREE.IcosahedronGeometry(.64, 0).scale(1.15, .76, 1), '#537339', 0, .34, 0)
-    for (let i = 0; i < 6; i++) {
-      const a = i * 2.4, radio = .23 + (i % 3) * .12
-      jardin.add(new THREE.OctahedronGeometry(.14), i % 2 ? '#dd8053' : '#cf4775', Math.cos(a) * radio, .8 - radio * .3, Math.sin(a) * radio)
-    }
-    this.jardin = jardin.malla(this.planta, 0, 0, 0).geometry
-    this.grupo.add(this.vida.grupo)
+    this.flores = ramo()
+    this.bulevar = new Bulevar(relieve, d, hojas, cambio)
+    this.grupo.add(this.vida.grupo, this.bulevar.grupo)
   }
   private suelo: Suelo = (x, y) => alturaPlana(this.relieve, x, y)
 
-  noche(v: number) { this.vida.noche.value = v; this.muro.emissiveIntensity = v * 0.16 }
+  noche(v: number) { this.vida.alumbra(v); this.bulevar.alumbra(v); this.muro.emissiveIntensity = v * 0.16 }
 
   /** Dibuja los bloques que la ciudad ya tiene en detalle y suelta los demás. */
   sigue(cerca: ReadonlyMap<string, unknown>) {
@@ -340,7 +324,7 @@ export class Avenidas {
     }
     for (const k of cerca.keys()) if (this.bloques.has(k) && !this.hechos.has(k)) {
       this.hechos.set(k, null)
-      cargar(`vias/${k}.bin`).then(r => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then(b => {
+      cargarBin(`vias/${k}.bin`).then(b => {
         const g = superficie(b, esquina(k) as [number, number], this.d.escala, this.suelo, this.vida.pavimento)
         this.obra(k, g)
         this.hechos.set(k, g)
@@ -354,33 +338,32 @@ export class Avenidas {
     const [ox, oy] = esquina(k), aqui = (v: ArrayLike<number | string>) => +v[0] >= ox && +v[0] < ox + LADO && +v[1] >= oy && +v[1] < oy + LADO, d = this.d, s = this.suelo
     const caras = new Caras(), m = new Modelo()
     for (const e of d.elevados) if (e[8] === k) elevado(caras, m, e, s)
-    for (const p of d.peatonales) if (aqui([p[0] / 10, p[1] / 10])) peatonal(m, p, s)
+    for (const p of d.peatonales) if (aqui([p.eje[0] / 10, p.eje[1] / 10])) peatonal(m, p, s)
     d.anuncios.filter(aqui).forEach(a => anuncio(m, a, s))
     d.senales.filter(aqui).forEach(a => senal(m, a, s, g, this.rotulo))
     d.gasolineras.forEach((a, i) => aqui(a) && gasolinera(m, a, s, i))
-    d.juegos.filter(aqui).forEach(a => juego(m, a, s))
-    d.esculturas.filter(aqui).forEach(a => escultura(m, a, s))
-    d.surtidores.filter(aqui).forEach(a => surtidor(m, a, s))
-    if (aqui(d.arco)) eme(m, d.arco, s)
     if (caras.pos.length) m.piezas.push(caras.geometria())
     if (m.piezas.length) g.add(m.malla(this.muro, 0, 0, 0))
     const r = azar(ox * 3 + oy), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), c = new THREE.Color()
-    const siembra = (lista: number[][], forma: THREE.BufferGeometry, material: THREE.Material, esc: (h: number) => number, tinte?: () => THREE.Color) => {
+    const planta = (lista: number[][], mas: (alto: number) => Partial<Arbol>) => g.add(arboleda(this.hojas, lista.filter(aqui).map(([x, y, h]) => ({ x, y: s(x, y) + 0.1, z: -y, alto: h, ancho: 0.9 + r() * 0.25, color: follaje(r, r() < 0.05), brillo: 0.22, ...mas(h) }))))
+    planta(d.arboles, () => ({}))
+    planta(d.palmas, () => ({ especie: 'palma', color: c.clone().setHSL(0.2 + r() * 0.05, 0.36, 0.2 + r() * 0.05) }))
+    // Bugambilias y arriates: la mata es del vivero y las flores van aparte
+    const florea = (lista: number[][], talla: (h: number) => number, tono: (h: number) => string) => {
       const de = lista.filter(aqui)
       if (!de.length) return
-      const t = new THREE.InstancedMesh(forma, material, de.length)
+      planta(de, h => ({ especie: 'seto', alto: talla(h), ancho: 1.05, color: new THREE.Color().setHSL(0.25 + r() * 0.05, 0.4 + r() * 0.12, 0.19 + r() * 0.06) }))
+      const t = new THREE.InstancedMesh(this.flores, this.planta, de.length)
       de.forEach(([x, y, h], i) => {
-        const e = esc(h)
-        t.setMatrixAt(i, M.compose(new THREE.Vector3(x, s(x, y) + 0.1, -y), Q.setFromAxisAngle(Y, r() * 6.3), new THREE.Vector3(e * (0.85 + r() * 0.3), e, e * (0.85 + r() * 0.3))))
-        if (tinte) t.setColorAt(i, tinte())
+        const e = talla(h)
+        t.setMatrixAt(i, M.compose(new THREE.Vector3(x, s(x, y) + 0.1, -y), Q.setFromAxisAngle(Y, r() * 6.3), new THREE.Vector3(e, e, e)))
+        t.setColorAt(i, c.set(tono(h)).offsetHSL((r() - 0.5) * 0.04, 0, (r() - 0.5) * 0.08))
       })
-      t.castShadow = t.receiveShadow = true
+      t.receiveShadow = true
       t.computeBoundingSphere()
       g.add(t)
     }
-    siembra(d.arboles, this.arbol, this.hojas, h => h, () => r() < 0.05 ? c.set('#9a86c4') : c.setHSL(0.215 + r() * 0.08, 0.36 + r() * 0.14, 0.2 + r() * 0.1))
-    siembra(d.palmas, this.palma, this.planta, h => h / 8)
-    siembra(d.arbustos, this.mata, this.planta, h => h / 6)
-    siembra(d.jardines, this.jardin, this.planta, h => .84 + h * .055)
+    florea(d.arbustos, h => h / 4.4, () => '#c22d74')
+    florea(d.jardines, h => 0.62 + h * 0.05, h => ['#c9446f', '#d9803f', '#e0c24a', '#c9446f'][h])
   }
 }

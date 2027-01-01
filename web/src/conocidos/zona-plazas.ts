@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { Uso } from '../cristal'
 import { azar } from '../datos'
 import type { Modelo } from '../modelo'
 import { lados, type Punto } from '../palacios'
@@ -164,8 +165,8 @@ function equipos(m: Modelo, azotea: Punto[], y: number, paso: number, semilla: n
   for (let x = Math.min(...xs) + 3; x < Math.max(...xs); x += paso) for (let n = Math.min(...ns) + 3; n < Math.max(...ns); n += paso) {
     const u = x + r() * paso * 0.4, v = n + r() * paso * 0.4, k = r(), g = k > 0.5 ? 0.5 : 0.5 + Math.PI / 2
     if (k < 0.4 || !libre(u, v) || ![[-3, -3], [3, -3], [3, 3], [-3, 3]].every(d => dentro(azotea, u + d[0], v + d[1]))) continue
-    m.caja(3, 1.9, y, y + 1.5, u, -v, k > 0.7 ? '#d9d7d0' : '#a5aaab', g).caja(2.2, 1.3, y + 1.5, y + 1.65, u, -v, '#5d6263', g)
-    if (k > 0.8) m.caja(3.4, 0.5, y + 0.1, y + 0.55, u, -v + 1.9, '#c3c6c6', g)
+    m.caja(3, 1.9, y - 0.3, y + 1.5, u, -v, k > 0.7 ? '#d9d7d0' : '#a5aaab', g).caja(2.2, 1.3, y + 1.5, y + 1.65, u, -v, '#5d6263', g)
+    if (k > 0.8) m.caja(3.4, 0.5, y - 0.3, y + 0.55, u, -v + 1.9, '#c3c6c6', g)
   }
 }
 /** Autos sencillos en fila sobre un estacionamiento de azotea. */
@@ -715,9 +716,10 @@ function altozano(t: Taller) {
   /** Paño de piedra con hiladas negras en los machones y arcos de doble altura. */
   const conArcos = (l: [Punto, Punto], a0: number, a1: number, alto: number, n: number, grueso = 0.7) => {
     const f = t.lienzo('muro', l), v = t.lienzo('vidrio', l), w = (a1 - a0) / n, r = Math.min(3.6, w / 2 - 1.5), imposta = B + alto - 2.6 - r
-    f.bloque(a0, a1, B - 3, B + alto, 0, grueso, PIEDRA).bloque(a0 - 0.2, a1 + 0.2, B + alto, B + alto + 0.5, -0.4, grueso + 0.25, '#efe4cd').bloque(a0, a1, B - 1, B + 0.9, grueso, grueso + 0.12, NEGRA)
+    f.bloque(a0, a1, B - 3, B + alto, 0, grueso, PIEDRA).bloque(a0 - 0.2, a1 + 0.2, B + alto, B + alto + 0.5, -0.4, grueso + 0.25, '#efe4cd')
     for (let i = 0; i <= n; i++) {
       const c = a0 + i * w, medio = w / 2 - r - 0.35, [p, q] = [i ? c - medio : c, i < n ? c + medio : c]
+      f.bloque(i ? p - 0.35 : p, i < n ? q + 0.35 : q, B - 1, B + 0.9, grueso, grueso + 0.12, NEGRA)
       for (let y = 3.4; y < imposta - B; y += 2.5) f.bloque(p, q, B + y, B + y + 0.6, grueso, grueso + 0.1, NEGRA)
     }
     for (let i = 0; i < n; i++) {
@@ -799,11 +801,11 @@ function altozano(t: Taller) {
 }
 
 export const OBRAS: Obra[] = [
-  { id: 'estadio-venustiano-carranza', centro: [2540, -234], haz: t => t.aparte(2540, -233.7, 312.1, carranza) },
+  { id: 'estadio-venustiano-carranza', centro: [2540, -234], uso: Uso.vestibulo, haz: t => t.aparte(2540, -233.7, 312.1, carranza) },
   { id: 'arboles-venustiano-carranza', centro: [2540, -234], haz: arboleda },
-  { id: 'espacio-las-americas', centro: [3610, -1480], haz: americas },
+  { id: 'espacio-las-americas', centro: [3610, -1480], uso: Uso.tienda, haz: americas },
   { id: 'estacionamiento-escala-morelia', centro: [4190, -1700], haz: escala },
-  { id: 'terminal-de-autobuses', centro: [-3545, 1890], haz: terminal },
-  { id: 'estadio-morelos', centro: [-4317.5, 1815], haz: t => t.aparte(-4317.5, 1815, 185.9, morelos) },
-  { id: 'paseo-altozano-sur', centro: [3125, -3130], haz: altozano },
+  { id: 'terminal-de-autobuses', centro: [-3545, 1890], uso: Uso.vestibulo, haz: terminal },
+  { id: 'estadio-morelos', centro: [-4317.5, 1815], uso: Uso.vestibulo, haz: t => t.aparte(-4317.5, 1815, 185.9, morelos) },
+  { id: 'paseo-altozano-sur', centro: [3125, -3130], uso: Uso.tienda, haz: altozano },
 ]

@@ -1,14 +1,16 @@
 import * as THREE from 'three'
 import { azar } from '../datos'
-import { CLARA, HIERRO, HUECO, OSCURA } from '../modelo'
+import { yergue } from '../esculturas'
+import { CLARA, farola, HIERRO, HUECO, OSCURA } from '../modelo'
 import { lados, Lienzo, patio, type Punto } from '../palacios'
 import { labrada, Talla, venera } from '../talla'
-import type { Clase, Obra, Taller } from './taller'
+import { Claro } from '../vanos'
+import { tapia, type Clase, type Obra, type Taller } from './taller'
 
 /** Madero oriente y su entorno: Palacio Federal, Congreso, portería de San Francisco, las dos casas de Morelos, una casa neocolonial y la fuente de Villalongín. */
 type Lado = [Punto, Punto]
 type Hueco = { a: number; y: number; w: number; h: number; /** flecha del arco: 0 recto, w / 2 medio punto */ f?: number }
-const MIEL = '#b9803c', NOGAL = '#5b3524', VIDRIO = '#5d6c74'
+const MIEL = '#b9803c', NOGAL = '#5b3524'
 const v2 = (p: Punto[]) => p.map(q => new THREE.Vector2(...q)), forma = (p: Punto[]) => new THREE.Shape(v2(p))
 const saca = (s: THREE.Shape, depth: number) => new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 6 })
 /** Como `saca`, sin la tapa trasera: para lo que va pegado al muro. */
@@ -70,20 +72,10 @@ function marco(l: Lienzo, h: Hueco, ancho: number, vuelo: number, color: string,
   const s = forma([...contorno(h, ancho), ...contorno(h).reverse()])
   l.pon(relieve(s, vuelo), color, h.a, h.y, f)
 }
-/** Puerta o ventana de madera con vidrios, metida en el muro. `solido` es la parte de abajo sin vidrio. */
-function hojas(t: Taller, lado: Lado, h: Hueco, o: { madera?: string; hondo?: number; solido?: number; travesanos?: number[]; vidrio?: string; ciega?: boolean } = {}) {
-  const l = t.lienzo('cantera', lado), f = -(o.hondo ?? 0.3), m = o.madera ?? MIEL, g = 0.12, y1 = h.y + h.h - (h.f ?? 0), r = h.w / 2, s = new THREE.ShapeGeometry(forma(contorno(h)))
-  if (o.ciega) {
-    const uv = s.attributes.uv
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / h.w + 0.5, uv.getY(i) / h.h)
-    l.pon(labrada(s, Talla.puerta), m, h.a, h.y, f)
-    return
-  }
-  t.lienzo('vidrio', lado).pon(s, o.vidrio ?? VIDRIO, h.a, h.y, f)
-  if (o.solido) placa(l, h.a - r, h.a + r, h.y, h.y + h.h * o.solido, f, f + 0.05, m)
-  for (const q of [-1, 1]) placa(l, h.a + q * (r - g / 2) - g / 2, h.a + q * (r - g / 2) + g / 2, h.y, y1, f, f + 0.08, m)
-  placa(l, h.a - g * 0.7, h.a + g * 0.7, h.y, h.y + h.h - 0.03, f, f + 0.09, m)
-  for (const q of o.travesanos ?? [0.74]) placa(l, h.a - r, h.a + r, h.y + h.h * q, h.y + h.h * q + g, f, f + 0.08, m)
+/** Puerta o ventana de madera con vidrios, metida en el muro. `ciega` es un portón macizo. */
+function hojas(t: Taller, lado: Lado, h: Hueco, o: { madera?: string; hondo?: number; ciega?: boolean } = {}) {
+  const punto = !!h.f && h.f > h.w * 0.45
+  t.lienzo('cantera', lado).claro(o.ciega ? punto ? Claro.porton : Claro.puerta : punto ? Claro.medioPunto : Claro.ventana, h.a, h.y, h.w, h.h, 0.16 - (o.hondo ?? 0.3), o.madera ?? MIEL)
 }
 /** Herrería en una sola pieza de caras planas: barrotes, dos largueros y, si se pide, rombos entre ellos. */
 function herreria(w: number, h: number, paso: number, rombos = false) {
@@ -114,7 +106,7 @@ function balcon(l: Lienzo, a: number, w: number, y: number, o: { vuelo?: number;
 /** Farol de ménsula, de forja y vidrio. */
 function farol(l: Lienzo, a: number, y: number) {
   l.pon(new THREE.TorusGeometry(0.42, 0.03, 4, 8, Math.PI).rotateY(Math.PI / 2), HIERRO, a, y, 0.45).bloque(a - 0.03, a + 0.03, y - 0.7, y + 0.1, 0, 0.05, HIERRO)
-  l.pon(new THREE.CylinderGeometry(0.2, 0.12, 0.45, 6), '#efe3c4', a, y - 0.38, 0.87).pon(new THREE.ConeGeometry(0.25, 0.22, 6), HIERRO, a, y - 0.06, 0.87).pon(new THREE.CylinderGeometry(0.13, 0.05, 0.1, 6), HIERRO, a, y - 0.65, 0.87)
+  l.pon(farola(new THREE.CylinderGeometry(0.2, 0.12, 0.45, 6)), '#efe3c4', a, y - 0.38, 0.87).pon(new THREE.ConeGeometry(0.25, 0.22, 6), HIERRO, a, y - 0.06, 0.87).pon(new THREE.CylinderGeometry(0.13, 0.05, 0.1, 6), HIERRO, a, y - 0.65, 0.87)
 }
 /** Toldo tendido sobre un vano, con su faldón. */
 function toldo(t: Taller, lado: Lado, a: number, w: number, y: number, cae: number, vuelo: number, color: string, f = 0.12) {
@@ -142,10 +134,10 @@ function ciego(t: Taller, k: Clase, lado: Lado, y0: number, y1: number, color: s
 }
 /** Interior de un patio visto desde arriba: muros, vanos oscuros y piso. */
 function patioLiso(t: Taller, anillo: Punto[], y0: number, y1: number, color: string, pisos: number[], paso = 3.2, piso = '#b9aa9c') {
+  tapia(t, 'liso', anillo, y0 - 1, y1, color, 0.4)
   for (const l of lados(anillo, true)) {
     const m = t.lienzo('liso', l), c = t.lienzo('cantera', l), n = Math.max(1, Math.round(m.largo / paso))
-    m.bloque(0, m.largo, y0 - 1, y1, -0.4, 0, color)
-    for (const y of pisos) { for (const i of rango(n)) c.bloque((i + 0.5) * m.largo / n - 0.55, (i + 0.5) * m.largo / n + 0.55, y, y + 2.5, 0, 0.05, HUECO); if (y > y0 + 1) c.bloque(0, m.largo, y - 0.25, y, 0, 0.5, CLARA) }
+    for (const y of pisos) { for (const i of rango(n)) c.claro(Claro.puerta, (i + 0.5) * m.largo / n, y, 1.1, 2.5, 0.05, NOGAL); if (y > y0 + 1) c.bloque(0, m.largo, y - 0.25, y, 0, 0.5, CLARA) }
   }
   t.losa('cantera', anillo, y0, piso)
 }
@@ -186,8 +178,8 @@ function federal(t: Taller) {
     for (const h of abajo) {
       const puerta = h.w > 2
       marco(l, h, puerta ? 0.42 : 0.2, 0.16, LABRADA)
-      if (puerta) { hojas(t, lado, h, { madera: '#6a3524', solido: 0.72, travesanos: [0.72, 0.86] }); l.pon(labrada(new THREE.BoxGeometry(0.4, 0.7, 0.3), Talla.hojas), LABRADA, h.a, h.y + h.h + 0.35, 0.15); farol(l, h.a - 1.9, b + 4.2); farol(l, h.a + 1.9, b + 4.2); continue }
-      hojas(t, lado, h, { solido: 0.28, travesanos: [0.76] })
+      if (puerta) { hojas(t, lado, h, { madera: '#6a3524', ciega: true }); l.pon(labrada(new THREE.BoxGeometry(0.4, 0.7, 0.3), Talla.hojas), LABRADA, h.a, h.y + h.h + 0.35, 0.15); farol(l, h.a - 1.9, b + 4.2); farol(l, h.a + 1.9, b + 4.2); continue }
+      hojas(t, lado, h)
       for (const s of [-1, 1]) l.labra(Talla.hojas, h.a + s * 0.95 - 0.12, h.a + s * 0.95 + 0.12, h.y, h.y + 3.3, 0.05, LABRADA, 0.5, 6)
       const y = h.y + 3.35
       l.labra(Talla.friso, h.a - 0.85, h.a + 0.85, y - 0.25, y + 0.1, 0.17, LABRADA, 4)
@@ -198,7 +190,7 @@ function federal(t: Taller) {
     for (const h of arriba) {
       const puerta = h.w > 1.5, w = puerta ? 3.2 : 2.5, y = h.y + h.h
       marco(l, h, 0.24, 0.2, LABRADA)
-      hojas(t, lado, h, { solido: 0.2, travesanos: [puerta ? 0.66 : 0.74] })
+      hojas(t, lado, h)
       balcon(l, h.a, puerta ? 3.9 : 2.3, E + 0.1, { vuelo: puerta ? 0.95 : 0.72, piedra: LABRADA, rombos: true, paso: 0.35 })
       for (const s of [-1, 1]) { const c = h.a + s * (h.w / 2 + 0.42); l.labra(Talla.hojas, c - 0.13, c + 0.13, h.y, y - 0.1, 0.05, LABRADA, 0.5, 6).pon(labrada(new THREE.BoxGeometry(0.3, 0.75, 0.34), Talla.hojas, 0.5, 1), LABRADA, c, y + 0.2, 0.17) }
       l.labra(Talla.friso, h.a - h.w / 2 - 0.25, h.a + h.w / 2 + 0.25, y + 0.26, y + 0.56, 0.12, LABRADA, 4)
@@ -244,7 +236,7 @@ function federal(t: Taller) {
   muro(t, 'cantera', oeste, b - 3, H, [puerta, alta], PIEDRA, { derrames: LABRADA, a0: O0 })
   marco(o, puerta, 0.3, 0.16, LABRADA); hojas(t, oeste, puerta, { madera: '#6a3524', ciega: true }); repisa(o, eje - 1.3, eje + 1.3, umbral + 4, 0.24, 0.36, LABRADA)
   o.pon(new THREE.ShapeGeometry(forma([[-1.1, 0], [1.1, 0], [0.5, 0.2], [0, 0.48], [-0.5, 0.2]])), LABRADA, eje, umbral + 4, 0.2)
-  marco(o, alta, 0.24, 0.2, LABRADA); hojas(t, oeste, alta, { solido: 0.2, travesanos: [0.74] }); balcon(o, eje, 2.3, E + 0.1, { vuelo: 0.72, piedra: LABRADA, rombos: true, paso: 0.35 }); ondas(o, eje, 2.5, E + 3.7, 0.88, LABRADA)
+  marco(o, alta, 0.24, 0.2, LABRADA); hojas(t, oeste, alta); balcon(o, eje, 2.3, E + 0.1, { vuelo: 0.72, piedra: LABRADA, rombos: true, paso: 0.35 }); ondas(o, eje, 2.5, E + 3.7, 0.88, LABRADA)
   o.moldura(O0, O + 0.2, E, 0.55, 0.42, 0, LABRADA).friso(O0, O, H - 1.25, H - 0.75, 0.06, LABRADA).bloque(O0, O, H - 1.42, H - 1.27, 0, 0.14, LABRADA).bloque(O0, O, H - 0.72, H - 0.55, 0, 0.2, SOMBRA).moldura(O0, O + 0.7, H + 0.12, 0.65, 0.7, 0, LABRADA)
   for (const [y0, y1] of [[b - 3, E - 1.05], [E, H - 1.42]]) { placa(o, O - 0.62, O - 0.06, y0, y1 - 0.55, 0, 0.3, LABRADA); o.labra(Talla.estrias, O - 0.59, O - 0.09, Math.max(y0, Z) + 0.4, y1 - 0.6, 0.315, LABRADA, 5).pon(labrada(new THREE.BoxGeometry(0.68, 0.55, 0.42), Talla.hojas, 0.8, 0.8), LABRADA, O - 0.34, y1 - 0.28, 0.21) }
   // Resto del conjunto: el antiguo convento, sobrio
@@ -293,7 +285,7 @@ function congreso(t: Taller) {
   const jarron = (l: Lienzo, a: number, f = -0.2) => { l.bloque(a - 0.3, a + 0.3, H, H + 1.12, f - 0.3, f + 0.3, C); copa(l, a, H + 1.12, 0.8, f, C) }
   const ventana = (lado: Lado, a: number, op: { copete: 'fronton' | 'curvo' | ''; toldo?: boolean }) => {
     const l = t.lienzo('cantera', lado), h: Hueco = { a, y: E + 0.12, w: 1.2, h: 2.75 }
-    marco(l, h, 0.3, 0.14, C); hojas(t, lado, h, { madera: NOGAL, solido: 0.25, travesanos: [0.72] })
+    marco(l, h, 0.3, 0.14, C); hojas(t, lado, h, { madera: NOGAL })
     if (op.copete) {
       l.bloque(a - 0.95, a + 0.95, h.y + 3.05, h.y + 3.3, 0, 0.12, P).moldura(a - 1.2, a + 1.2, h.y + 3.5, 0.2, 0.36, 0, C)
       if (op.copete === 'fronton') fronton(l, a, 2.4, h.y + 3.5, 0.62, 0.32, C)
@@ -308,7 +300,7 @@ function congreso(t: Taller) {
   const arcos = [3, 4, 5].map((i): Hueco => ({ a: ejes[i], y: E + 0.12, w: 1.75, h: 3.65, f: 0.87 }))
   const altos = ejes.flatMap((a, i) => i > 2 && i < 6 ? [] : [{ a, y: E + 0.12, w: 1.2, h: 2.75 } as Hueco])
   muro(t, 'liso', sur, b - 3, H, [...bajos, ...altos, ...arcos], K, { derrames: C })
-  bajos.forEach((h, i) => { marco(l, h, 0.24, 0.12, C); hojas(t, sur, h, { madera: i === 4 ? '#5b4326' : '#8a5c2c', solido: i === 4 ? 0.75 : 0.4, travesanos: [0.72] }); if (ancho(i)) for (const s of [-0.45, 0, 0.45]) l.pon(new THREE.BoxGeometry(0.3, 0.7, 0.2).rotateZ(-s * 0.9), C, h.a + s * 1.35, b + 4.72 - Math.abs(s) * 0.45, 0.06) })
+  bajos.forEach((h, i) => { marco(l, h, 0.24, 0.12, C); hojas(t, sur, h, { madera: i === 4 ? '#5b4326' : '#8a5c2c' }); if (ancho(i)) for (const s of [-0.45, 0, 0.45]) l.pon(new THREE.BoxGeometry(0.3, 0.7, 0.2).rotateZ(-s * 0.9), C, h.a + s * 1.35, b + 4.72 - Math.abs(s) * 0.45, 0.06) })
   // Zócalo cortado en las puertas
   let x = 0
   bajos.forEach((h, i) => { if (h.y < Z) { l.bloque(x, h.a - h.w / 2 - 0.24, b - 3, Z, 0, 0.18, P); x = h.a + h.w / 2 + 0.24 } else if (i === 8) return })
@@ -326,7 +318,7 @@ function congreso(t: Taller) {
   for (const p of [1, 6]) balcon(l, (ejes[p] + ejes[p + 1]) / 2, 5.6, E + 0.1, { piedra: C, rombos: true, paso: 0.25 })
   // Cuerpo central: cuatro columnas sobre pedestales con ménsula y los tres ventanales
   const cols = [ejes[3] - 1.75, (ejes[3] + ejes[4]) / 2, (ejes[4] + ejes[5]) / 2, ejes[5] + 1.75]
-  arcos.forEach(h => { marco(l, h, 0.26, 0.16, C); hojas(t, sur, h, { madera: NOGAL, solido: 0.2, travesanos: [0.72] }); toldo(t, sur, h.a, 2.2, h.y + 3.5, 1.7, 1.15, VERDE, 0.2); l.pon(herreria(2.55, 1, 0.25, true), HIERRO, h.a, E + 0.1, 0.62) })
+  arcos.forEach(h => { marco(l, h, 0.26, 0.16, C); hojas(t, sur, h, { madera: NOGAL }); toldo(t, sur, h.a, 2.2, h.y + 3.5, 1.7, 1.15, VERDE, 0.2); l.pon(herreria(2.55, 1, 0.25, true), HIERRO, h.a, E + 0.1, 0.62) })
   l.bloque(cols[0] - 0.45, cols[3] + 0.45, E - 0.12, E + 0.08, 0, 0.85, C)
   for (const a of cols) {
     l.pon(labrada(new THREE.BoxGeometry(0.5, 0.75, 0.6), Talla.hojas, 0.7, 0.7), C, a, E - 0.5, 0.3)
@@ -343,7 +335,7 @@ function congreso(t: Taller) {
   const e = t.lienzo('cantera', este), M = e.largo, le = rango(7).map(i => 5.2 + (i + 0.55) * (M - 5.6) / 7), y7 = (a: number) => t.suelo(...puntoDe(este, a)) + 0.12
   const pisoBajo: Hueco[] = [{ a: 2.5, y: y7(2.5), w: 1.5, h: b + 4.35 - y7(2.5), f: 0.75 }, ...le.map(a => ({ a, y: y7(a), w: 1.35, h: b + 3.75 - y7(a), f: 0.28 }))]
   muro(t, 'liso', este, b - 3, H, [...pisoBajo, ...[2.5, ...le].map(a => ({ a, y: E + 0.12, w: 1.2, h: 2.75 }))], K, { derrames: C })
-  pisoBajo.forEach((h, i) => { marco(e, h, 0.26, i ? 0.07 : 0.12, C); hojas(t, este, h, { madera: '#8a5c2c', solido: 0.4, travesanos: [0.72] }) })
+  pisoBajo.forEach((h, i) => { marco(e, h, 0.26, i ? 0.07 : 0.12, C); hojas(t, este, h, { madera: '#8a5c2c' }) })
   e.bloque(0, 1.4, b - 3, Z, 0, 0.18, P).bloque(3.6, 4.9, b - 3, Z, 0, 0.18, P)
   franjas(e, 0, 4.9, Z + 0.2, E - 0.5, 0.6, [salto(pisoBajo[0])]); franjas(e, 0, 4.9, E + 0.15, H - 0.8, 0.46, [[2.5, 1.05, E + 4]])
   ventana(este, 2.5, { copete: 'fronton' }); balcon(e, 2.5, 2.7, E + 0.1, { piedra: C, rombos: true, paso: 0.25 })
@@ -392,11 +384,11 @@ function porteria(t: Taller) {
   }
   l.moldura(0, L, E, 0.34, 0.36, 0, M).moldura(0, L, H, 0.4, 0.45, 0, M).bloque(0, L, H, H + 0.75, -0.5, 0, K)
   for (const h of ventanas) {
-    marco(l, h, 0.14, 0.08, M); hojas(t, oeste, h, { madera: NOGAL, travesanos: [0.5] })
+    marco(l, h, 0.14, 0.08, M); hojas(t, oeste, h, { madera: NOGAL })
     repisa(l, h.a - 0.85, h.a + 0.85, h.y - 0.05, 0.22, 0.3, M); repisa(l, h.a - 0.9, h.a + 0.9, h.y + 1.75, 0.2, 0.32, M)
   }
   for (const i of rango(7)) canon(l, 2.2 + i * 4.4, H - 0.62, S, 0.8)
-  hojas(t, oeste, puerta, { madera: NOGAL, solido: 0.3, travesanos: [0.7] }); marco(l, puerta, 0.18, 0.1, M)
+  hojas(t, oeste, puerta, { madera: NOGAL }); marco(l, puerta, 0.18, 0.1, M)
   balcon(l, aB, 2.8, E + 0.5, { piedra: M, vuelo: 0.85, paso: 0.17 })
   // Costado a la calle y colindancias
   l0.forEach(q => {
@@ -429,7 +421,7 @@ function casaMuseo(t: Taller) {
   const bajos: Hueco[] = [{ a: eje[0], y: piso(oeste, eje[0]), w: 1.8, h: 3.2 }, { a: eje[1], y: piso(oeste, eje[1]), w: 2.1, h: 4 }, ...eje.slice(2).map(a => ({ a, y: b + 1.7, w: 1.05, h: 1.9 }))]
   const altos = [eje[0], eje[2], eje[3], eje[4]].map((a): Hueco => ({ a, y: E + 0.1, w: 1.15, h: 2.65, f: 0.16 }))
   muro(t, 'tosco', oeste, b - 3, H, [...bajos, ...altos], K, { derrames: M })
-  bajos.forEach((h, i) => { marco(o, h, i > 1 ? 0.28 : 0.42, 0.12, M); hojas(t, oeste, h, { madera: '#3d2519', ciega: i < 2, travesanos: [0.5] }); o.moldura(h.a - h.w / 2 - 0.6, h.a + h.w / 2 + 0.6, h.y + h.h + (i > 1 ? 0.55 : 0.75), 0.24, 0.34, 0, M); if (i > 1) { o.moldura(h.a - 0.95, h.a + 0.95, h.y, 0.22, 0.28, 0, M).pon(new THREE.ShapeGeometry(forma([[-0.7, 0], [0.7, 0], [0.55, -0.25], [0.2, -0.32], [0, -0.55], [-0.2, -0.32], [-0.55, -0.25]].reverse() as Punto[])), M, h.a, h.y - 0.2, 0.06); o.pon(herreria(1, 1.85, 0.16), HIERRO, h.a, h.y, 0.02) } })
+  bajos.forEach((h, i) => { marco(o, h, i > 1 ? 0.28 : 0.42, 0.12, M); hojas(t, oeste, h, { madera: '#3d2519', ciega: i < 2 }); o.moldura(h.a - h.w / 2 - 0.6, h.a + h.w / 2 + 0.6, h.y + h.h + (i > 1 ? 0.55 : 0.75), 0.24, 0.34, 0, M); if (i > 1) { o.moldura(h.a - 0.95, h.a + 0.95, h.y, 0.22, 0.28, 0, M).pon(new THREE.ShapeGeometry(forma([[-0.7, 0], [0.7, 0], [0.55, -0.25], [0.2, -0.32], [0, -0.55], [-0.2, -0.32], [-0.55, -0.25]].reverse() as Punto[])), M, h.a, h.y - 0.2, 0.06); o.pon(herreria(1, 1.85, 0.16), HIERRO, h.a, h.y, 0.02) } })
   altos.forEach(h => { marco(o, h, 0.26, 0.1, M); hojas(t, oeste, h, { madera: '#4a2a20', ciega: true }); o.moldura(h.a - 1, h.a + 1, h.y + 3.3, 0.22, 0.34, 0, M).bloque(h.a - 0.7, h.a + 0.7, h.y + 3, h.y + 3.12, 0, 0.12, M) })
   balcon(o, eje[0], 3.1, E + 0.08, { piedra: S, vuelo: 0.95, paso: 0.17, losa: 0.3 }); balcon(o, (eje[2] + eje[3]) / 2, 6, E + 0.08, { piedra: S, vuelo: 0.95, paso: 0.17, losa: 0.3 }); balcon(o, eje[4], 2.7, E + 0.08, { piedra: S, vuelo: 0.95, paso: 0.17, losa: 0.3 })
   o.nicho(L - 2.45, E + 1.35, 0.62, 1.45, 41, 0, M).moldura(L - 3.05, L - 1.85, E + 3.1, 0.18, 0.28, 0, M)
@@ -444,7 +436,7 @@ function casaMuseo(t: Taller) {
   const claros: Hueco = { a: (p1 + p2) / 2, y: E + 0.75, w: p2 - p1 - 1.1, h: 3.1 }
   const hs: Hueco[] = [{ a: 4.3, y: E + 1.15, w: 0.75, h: 1.15 }, { a: 11.6, y: b + 1.75, w: 1.05, h: 1.9 }, { a: 20.4, y: b + 1.75, w: 0.95, h: 1.8 }, { a: 20.4, y: E + 0.9, w: 0.95, h: 1.9 }]
   muro(t, 'tosco', sur, b - 3, H, [...hs, claros], K, { derrames: M, a1: corte })
-  hs.forEach((h, i) => { marco(s, h, 0.26, 0.1, M); hojas(t, sur, h, { madera: '#3d2519', travesanos: [0.5] }); s.moldura(h.a - h.w / 2 - 0.5, h.a + h.w / 2 + 0.5, h.y + h.h + 0.5, 0.22, 0.32, 0, S); if (i < 3) s.moldura(h.a - h.w / 2 - 0.42, h.a + h.w / 2 + 0.42, h.y, 0.2, 0.26, 0, M).pon(new THREE.ShapeGeometry(forma([[-0.55, 0], [0, -0.55], [0.55, 0]])), M, h.a, h.y - 0.2, 0.05); if (i === 1 || i === 2) s.pon(herreria(h.w, h.h, 0.16), HIERRO, h.a, h.y, 0.02) })
+  hs.forEach((h, i) => { marco(s, h, 0.26, 0.1, M); hojas(t, sur, h, { madera: '#3d2519' }); s.moldura(h.a - h.w / 2 - 0.5, h.a + h.w / 2 + 0.5, h.y + h.h + 0.5, 0.22, 0.32, 0, S); if (i < 3) s.moldura(h.a - h.w / 2 - 0.42, h.a + h.w / 2 + 0.42, h.y, 0.2, 0.26, 0, M).pon(new THREE.ShapeGeometry(forma([[-0.55, 0], [0, -0.55], [0.55, 0]])), M, h.a, h.y - 0.2, 0.05); if (i === 1 || i === 2) s.pon(herreria(h.w, h.h, 0.16), HIERRO, h.a, h.y, 0.02) })
   t.lienzo('vidrio', sur).bloque(claros.a - claros.w / 2, claros.a + claros.w / 2, claros.y, claros.y + claros.h, -0.32, -0.28, '#8fb0c6')
   const tercio = claros.w / 3, onda: Punto[] = [[-claros.w / 2, 0.75], [-claros.w / 2, 0]]
   for (const i of rango(3)) { const c = -claros.w / 2 + i * tercio; onda.push([c + 0.28, 0], [c + 0.36, 0.16], [c + 0.55, 0.28], [c + 0.85, 0.33], [c + tercio - 0.85, 0.33], [c + tercio - 0.55, 0.28], [c + tercio - 0.36, 0.16], [c + tercio - 0.28, 0]) }
@@ -471,7 +463,7 @@ function casaMuseo(t: Taller) {
   lv.forEach((q, i) => { if (i && i < 6) ciego(t, 'tosco', q, b, tope, K, 0.55) })
   const v = t.lienzo('cantera', lv[6]), hv = [1.9, 5.1].map((a, i): Hueco => i ? { a, y: b + 1.6, w: 1.05, h: 2 } : { a, y: piso(lv[6], a), w: 1.5, h: 3 })
   muro(t, 'tosco', lv[6], b - 3, tope + 0.55, hv, K, { derrames: M })
-  hv.forEach((h, i) => { marco(v, h, 0.26, 0.1, M); hojas(t, lv[6], h, { madera: '#3d2519', ciega: !i, travesanos: [0.5] }); v.moldura(h.a - h.w / 2 - 0.5, h.a + h.w / 2 + 0.5, h.y + h.h + 0.55, 0.22, 0.3, 0, M) })
+  hv.forEach((h, i) => { marco(v, h, 0.26, 0.1, M); hojas(t, lv[6], h, { madera: '#3d2519', ciega: !i }); v.moldura(h.a - h.w / 2 - 0.5, h.a + h.w / 2 + 0.5, h.y + h.h + 0.55, 0.22, 0.3, 0, M) })
   v.moldura(-0.1, v.largo, tope + 0.55, 0.35, 0.35, 0, S)
   const claustro: Punto[] = [[95.9, -278], [107.1, -278.1], [107.2, -266.4], [96, -266.3]]
   t.losa('cantera', cuerpo, H, '#a9604e', [claustro]).losa('cantera', crujia, bajo, '#b58a78')
@@ -497,7 +489,7 @@ function casaNatal(t: Taller) {
     for (const h of vanos) {
       const w = h.w / 2 + 0.42, y = h.y + h.h
       marco(l, h, 0.3, 0.14, M)
-      hojas(t, lado, h, { madera: h.porton ? '#4a2c1c' : '#8a4f2b', ciega: h.porton, solido: h.alta ? 0.24 : 0, travesanos: h.alta ? [0.48, 0.74] : [0.33, 0.66] })
+      hojas(t, lado, h, { madera: h.porton ? '#4a2c1c' : '#8a4f2b', ciega: h.porton })
       // Ménsulas, cornisa quebrada y frontón
       for (const s of [-1, 1]) { l.bloque(h.a + s * w - 0.13, h.a + s * w + 0.13, y - 0.35, y + 0.42, 0, 0.3, M); if (h.alta) l.bloque(h.a + s * w - 0.16, h.a + s * w + 0.16, h.y - 1.5, y - 0.35, 0, 0.12, M) }
       l.bloque(h.a - w - 0.1, h.a + w + 0.1, y + 0.14, y + 0.42, 0, 0.1, M).moldura(h.a - w - 0.22, h.a + w + 0.22, y + 0.66, 0.24, 0.5, 0, M)
@@ -550,7 +542,7 @@ function neocolonial(t: Taller) {
   const locales = [[2.3, 2.1], [6.7, 2.7], [12, 2.7], [c, 2.3], [c + 4.6, 3.1], [c + 8.7, 3.2], [c + 12.8, 3.6]].map(([a, an], i): Hueco => ({ a, y: piso(a), w: an, h: (i === 3 ? b + 4.15 : b + 3.35) - piso(a) }))
   const balconPortada: Hueco = { a: c, y: E + 0.12, w: 1.5, h: 2.7, f: 0.7 }
   muro(t, 'liso', norte, b - 3, H, [...altos, ...locales, balconPortada], K, { derrames: C, hondo: 0.45 })
-  altos.forEach(h => { marco(l, h, 0.48, 0.09, C); hojas(t, norte, h, { madera: '#5a3b2a', hondo: 0.35, solido: 0.25, travesanos: [0.45, 0.65, 0.83] }); balcon(l, h.a, 2.15, E + 0.1, { piedra: C, paso: 0.2, rombos: true, vuelo: 0.6 }) })
+  altos.forEach(h => { marco(l, h, 0.48, 0.09, C); hojas(t, norte, h, { madera: '#5a3b2a', hondo: 0.35 }); balcon(l, h.a, 2.15, E + 0.1, { piedra: C, paso: 0.2, rombos: true, vuelo: 0.6 }) })
   // Locales: cortina a medio subir o aparador en sombra; sin rótulos inventados
   locales.forEach((h, i) => {
     if (i === 3) { marco(l, h, 0.28, 0.1, C); hojas(t, norte, h, { madera: '#3f2a20', ciega: true, hondo: 0.4 }); l.bloque(c - 0.95, c + 0.95, h.y + h.h + 0.3, h.y + h.h + 0.62, 0, 0.06, '#3a332f'); return }
@@ -591,7 +583,7 @@ function neocolonial(t: Taller) {
   const o = t.lienzo('cantera', oeste), M = o.largo, n = 7, ys = (a: number) => t.suelo(...puntoDe(oeste, a)) + 0.08
   const arriba = rango(n).map((i): Hueco => ({ a: (i + 0.5) * M / n, y: E + 0.12, w: 1.3, h: 2.6 })), abajo = arriba.map((h, i): Hueco => i % 2 ? { a: h.a, y: ys(h.a), w: 2.4, h: b + 3.2 - ys(h.a) } : { a: h.a, y: b + 1.1, w: 1.2, h: 2.1 })
   muro(t, 'liso', oeste, b - 3, H, [...arriba, ...abajo], K, { derrames: C, hondo: 0.45 })
-  arriba.forEach(h => { marco(o, h, 0.44, 0.09, C); hojas(t, oeste, h, { madera: '#5a3b2a', travesanos: [0.45, 0.72] }); balcon(o, h.a, 2.1, E + 0.1, { piedra: C, paso: 0.24, vuelo: 0.55 }) })
+  arriba.forEach(h => { marco(o, h, 0.44, 0.09, C); hojas(t, oeste, h, { madera: '#5a3b2a' }); balcon(o, h.a, 2.1, E + 0.1, { piedra: C, paso: 0.24, vuelo: 0.55 }) })
   abajo.forEach((h, i) => { if (i % 2) hojas(t, oeste, h, { madera: '#4a3024', ciega: true }); else { marco(o, h, 0.2, 0.08, C); hojas(t, oeste, h, { madera: '#5a3b2a' }); o.pon(herreria(1.2, 2.1, 0.17), HIERRO, h.a, h.y, 0.02) } })
   o.moldura(0, M, E, 0.3, 0.3, 0, C); pretil(t.lienzo('liso', oeste), o, 0, 11, M / 11)
   l0.forEach(q => { if (q !== norte && q !== oeste) ciego(t, 'liso', q, b, H, K, 0.8) })
@@ -600,33 +592,9 @@ function neocolonial(t: Taller) {
 
 // ---------- Fuente de Villalongín ----------
 
-/** Cuerpo de anillos elípticos [y, radio x, radio z, centro x, centro z] con pliegues que se apagan hacia arriba. */
-function anillos(p: number[][], n: number, pliegue = 0) {
-  const pos: number[] = [], idx: number[] = []
-  p.forEach(([y, rx, rz, cx, cz], j) => { for (const i of rango(n + 1)) { const a = i / n * Math.PI * 2, d = 1 + pliegue * (1 - j / p.length) * Math.sin(a * 7 + y * 1.2); pos.push(cx + Math.sin(a) * rx * d, y, cz + Math.cos(a) * rz * d) } })
-  for (const j of rango(p.length - 1)) for (const i of rango(n)) { const a = j * (n + 1) + i, b = a + n + 1; idx.push(a, a + 1, b + 1, a, b + 1, b) }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(idx); g.computeVertexNormals()
-  return g
-}
-/** Ninfa de bronce, de 2 m: falda plegada, torso ladeado y las dos manos en un cántaro que vierte a su izquierda. */
-function ninfa(): THREE.BufferGeometry[] {
-  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
-  const palo = (a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number) => new THREE.CylinderGeometry(r1, r0, a.distanceTo(b), 7).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0, 1, 0), b.clone().sub(a).normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
-  const hi = v(0.2, 1.56, 0), hd = v(-0.19, 1.6, 0), ci = v(0.33, 1.32, 0.08), cd = v(-0.24, 1.32, 0.12), mi = v(0.36, 1.2, 0.26), md = v(0.18, 1.25, 0.32)
-  return [
-    anillos([[0, 0.27, 0.24, 0, 0], [0.12, 0.235, 0.2, 0, 0], [0.45, 0.2, 0.18, 0.02, 0.03], [0.62, 0.215, 0.195, 0.02, 0.05], [0.85, 0.215, 0.185, -0.03, 0.02], [1, 0.22, 0.18, -0.035, 0], [1.1, 0.18, 0.15, -0.03, 0]], 28, 0.16),
-    anillos([[1.02, 0.17, 0.14, -0.03, 0], [1.16, 0.15, 0.125, -0.02, 0], [1.3, 0.17, 0.14, 0, 0.01], [1.42, 0.19, 0.155, 0, 0.02], [1.54, 0.195, 0.125, 0, 0], [1.62, 0.15, 0.09, 0, 0], [1.67, 0.07, 0.065, 0, 0], [1.74, 0.052, 0.055, 0.01, 0.01]], 14),
-    new THREE.TorusGeometry(0.19, 0.06, 6, 16).rotateX(Math.PI / 2 - 0.12).rotateZ(0.16).scale(1.08, 1, 0.92).translate(-0.03, 1.07, 0),
-    ...[-0.075, 0.075].map(x => new THREE.SphereGeometry(0.066, 8, 6).translate(x, 1.42, 0.105)),
-    new THREE.SphereGeometry(0.095, 10, 8).scale(0.88, 1.2, 1).translate(0.03, 1.85, 0.03), new THREE.SphereGeometry(0.112, 10, 7, 0, 6.3, 0, 1.8).rotateX(-0.45).translate(0.02, 1.87, 0), new THREE.SphereGeometry(0.055, 7, 5).translate(-0.01, 1.87, -0.12),
-    palo(hi, ci, 0.066, 0.052), palo(ci, mi, 0.052, 0.038), palo(hd, cd, 0.066, 0.052), palo(cd, md, 0.052, 0.038),
-    torno([[0.05, 0], [0.12, 0.12], [0.13, 0.22], [0.06, 0.34], [0.09, 0.42]], 9).rotateZ(-1.9).translate(0.24, 1.26, 0.3),
-  ]
-}
 /** Fuente de Villalongín: tazón de tableros, columna estriada, dos platos y la figura de bronce, entre arriates de flor. */
 function villalongin(t: Taller) {
-  const X = 1002, N = 91.8, R = 6.7, K = '#a58976', M = '#b39683', S = '#866453', BRONCE = '#4a4a45', c = t.cantera, z = -N, y = Math.max(...rango(12).map(i => t.suelo(X + Math.cos(i * Math.PI / 6) * R, N + Math.sin(i * Math.PI / 6) * R))) + 0.05
+  const X = 1002, N = 91.8, R = 6.7, K = '#a58976', M = '#b39683', S = '#866453', c = t.cantera, z = -N, y = Math.max(...rango(12).map(i => t.suelo(X + Math.cos(i * Math.PI / 6) * R, N + Math.sin(i * Math.PI / 6) * R))) + 0.05
   /** Anillo que sigue el terreno, de radio r0 a r1 entre dos ángulos. */
   const manto = (k: Clase, r0: number, r1: number, g0: number, g1: number, sube: number, color: string, borde = 0) => {
     const n = Math.max(3, Math.round((g1 - g0) / 0.13)), m = Math.max(1, Math.round((r1 - r0) / 1.5)), pos: number[] = []
@@ -648,10 +616,7 @@ function villalongin(t: Taller) {
   c.add(labrada(new THREE.CylinderGeometry(0.46, 0.54, 1.1, 18, 1, true), Talla.estrias, 16, 1), K, X, y + 2.4, z).add(torno([[0.46, 2.92], [0.62, 3], [0.62, 3.1], [0.5, 3.18]], 16), M, X, y, z)
   c.add(labrada(torno([[0.5, 3.15], [1, 3.25], [1.5, 3.5], [1.72, 3.72]], 28), Talla.estrias, 28, 1), S, X, y, z).add(vivo([[1.72, 3.7], [1.86, 3.76], [1.86, 3.9], [1.66, 3.9], [0.4, 3.62]], 28), K, X, y, z)
   c.add(torno([[0.5, 3.6], [0.44, 3.95], [0.62, 4.1]], 14), K, X, y, z).add(labrada(torno([[0.4, 4.06], [0.72, 4.2], [0.76, 4.42]], 18), Talla.hojas, 6, 0.6), S, X, y, z).add(torno([[0.76, 4.42], [0.6, 4.48], [0.42, 4.5], [0.42, 4.66], [0, 4.66]], 14), K, X, y, z)
-  // Ninfa entre hojas de agave
-  c.add(new THREE.CylinderGeometry(0.3, 0.38, 0.2, 9), BRONCE, X, y + 4.74, z)
-  for (const g of ninfa()) c.add(g, BRONCE, X, y + 4.82, z, Math.PI)
-  for (const i of rango(9)) { const g = Math.PI * 0.6 + i * 0.32 + Math.PI, h = 0.7 + (i * 5 % 4) * 0.14; c.add(new THREE.ConeGeometry(0.075, h, 4).scale(1, 1, 0.35).rotateX(0.24).translate(0, h / 2, 0.27), BRONCE, X, y + 4.78, z, g) }
+  yergue('ninfa', X, N, y + 4.64, 180, 1.12)
   // Chorros: cintas finas que suben del borde y caen junto a la columna
   const hilo = (g: number, r0: number, r1: number, y0: number, alto: number, y1: number, e = 0.016) => {
     const pos: number[] = [], n = 13, q = (i: number): [number, number] => { const u = i / n; return [r0 + (r1 - r0) * u, y0 + (y1 - y0) * u + alto * 4 * u * (1 - u)] }
@@ -662,7 +627,7 @@ function villalongin(t: Taller) {
   }
   for (const i of rango(30)) hilo(i * Math.PI / 15 + 0.05, R - 0.75, 2.1 + (i % 3) * 0.4, 0.9, 3.5 + (i % 2) * 0.35, 0.9)
   for (const i of rango(10)) hilo(i * Math.PI / 5, 1.75, 2.5, 3.72, 0.12, 0.9, 0.014)
-  hilo(-2.01, 0.7, 1.05, 5.95, 0.12, 3.9, 0.014)
+  hilo(-2.53, 0.56, 0.95, 6.02, 0.05, 3.9, 0.014)
   // Arriates en S sobre el pasto, por fuera del andador anular: orilla vino, centro amarillo y toques blancos
   const cajetes: [number, number][] = [[0.78, 1.2], [1.96, 2.3], [2.74, 3.46], [4, 4.46], [5, 5.46]], r = azar(1845)
   cajetes.forEach(([g0, g1], k) => {

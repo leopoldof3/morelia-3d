@@ -26,7 +26,7 @@ export function calles(b: Bloque, ox: number, oy: number, relieve: Malla, n: num
   const asfalto = new Float32Array(n * n).fill(ALCANCE), banqueta = asfalto.slice(), avenida = asfalto.slice(), luz = new Float32Array(n * n)
   /** Lo que tiene piso duro alrededor: casas, plazas comerciales y estacionamientos. */
   const duro = new Float32Array(n * n)
-  const libre = new Uint8Array(n * n).fill(1), casa = new Uint8Array(n * n), explanada = new Uint8Array(n * n), propio = new Uint8Array(n * n)
+  const libre = new Uint8Array(n * n).fill(1), casa = new Uint8Array(n * n), explanada = new Uint8Array(n * n), lote = new Uint8Array(n * n), propio = new Uint8Array(n * n)
   /** Donde no cabe un auto: casas, jardines y modelos propios, siempre a un metro para que el celular acierte igual. */
   const N = 1024, ocupa = new Uint8Array(N * N)
   /** `medio` es el medio ancho, uno para toda la línea o uno por punto. */
@@ -57,6 +57,7 @@ export function calles(b: Bloque, ox: number, oy: number, relieve: Malla, n: num
   for (const [tipo, anillos] of b.a) if (tipo !== 'bosque' && tipo !== 'zanja') rellena(anillos, n, k => {
     libre[k] = 0
     if (tipo === 'andador' || tipo === 'asfalto') duro[k] = 1
+    if (tipo === 'asfalto') lote[k] = 1
     // Luminarias bajas cada 20 m en las explanadas
     if (tipo === 'andador') {
       explanada[k] = 1
@@ -65,8 +66,8 @@ export function calles(b: Bloque, ox: number, oy: number, relieve: Malla, n: num
     }
     else if (tipo === 'asfalto') luz[k] = Math.max(luz[k], 0.14)
   })
-  for (const anillos of [...b.e.map(e => e[4]), ...(b.m ?? []).map(a => [a]), ...b.a.filter(([t]) => t === 'parque' || t === 'cancha' || t === 'agua' || t === 'bosque').map(a => a[1])]) rellena(anillos, N, k => { ocupa[k] = 1 })
-  for (const [, , , , anillos] of b.e) rellena(anillos, n, k => { casa[k] = duro[k] = 1 })
+  for (const anillos of [...b.e.map(e => e[4]), ...(b.o ?? []).map(o => [o[1]]), ...(b.m ?? []).map(a => [a]), ...b.a.filter(([t]) => t === 'parque' || t === 'cancha' || t === 'agua' || t === 'bosque').map(a => a[1])]) rellena(anillos, N, k => { ocupa[k] = 1 })
+  for (const anillos of [...b.e.map(e => e[4]), ...(b.o ?? []).map(o => [o[1]])]) rellena(anillos, n, k => { casa[k] = duro[k] = 1 })
   // Donde hay un modelo propio no van postes, autos ni plantas de colonia
   for (const anillo of b.m ?? []) rellena([anillo], n, k => { propio[k] = 1 })
   // El centro está alumbrado por sus propios faroles; aquí solo se evita que los huecos entre losas queden negros
@@ -79,6 +80,13 @@ export function calles(b: Bloque, ox: number, oy: number, relieve: Malla, n: num
     const u = Math.min(n - 1.001, Math.max(0, x / paso - 0.5)), v = Math.min(n - 1.001, Math.max(0, y / paso - 0.5)), i = Math.floor(u), j = Math.floor(v), a = u - i, c = v - j, k = j * n + i
     return (m[k] * (1 - a) + m[k + 1] * a) * (1 - c) + (m[k + n] * (1 - a) + m[k + n + 1] * a) * c
   }
+  // Entre dos pasillos de estacionamiento que casi se tocan no quedan rendijas de otro piso
+  const rendijas: number[] = []
+  for (let k = 0; k < n * n; k++) if (lote[k] && asfalto[k] > -0.5 && asfalto[k] < 0.75 && banqueta[k] > 3) {
+    const x = (k % n + 0.5) * paso, y = (Math.floor(k / n) + 0.5) * paso
+    if ([[1.5, 0], [0, 1.5], [1.06, 1.06], [1.06, -1.06]].some(([a, c]) => lee(asfalto, x - a, y - c) < 0 && lee(asfalto, x + a, y + c) < 0)) rendijas.push(k)
+  }
+  for (const k of rendijas) asfalto[k] = -0.5
   const celda = (x: number, y: number) => Math.min(n - 1, Math.max(0, Math.floor(y / paso))) * n + Math.min(n - 1, Math.max(0, Math.floor(x / paso)))
   const suelto = (x: number, y: number, e: number) => isla[celda(x, y)] > 0.8 && !propio[celda(x, y)] && !casa[celda(x, y)] && !casa[celda(x + e, y)] && !casa[celda(x - e, y)] && !casa[celda(x, y + e)] && !casa[celda(x, y - e)]
   /** Un auto cabe si ninguna parte suya pisa casa, jardín, modelo propio u otro auto. En la orilla no se sabe qué hay en el bloque vecino. */
@@ -105,6 +113,42 @@ export function calles(b: Bloque, ox: number, oy: number, relieve: Malla, n: num
       if (d < 1) luz[j * n + i] = Math.min(1, luz[j * n + i] + 0.9 * (1 - d * d) ** 2)
     }
   }
+  /** Casas como las levanta obra.worker.ts, con la altura de su azotea, por cuadros de 50 m. Un modelo propio no se cruza por alto que vaya el cable. */
+  type Bulto = { lineas: number[][]; techo: number; x0: number; y0: number; x1: number; y1: number }
+  const bultos: Bulto[][] = Array.from({ length: 400 }, () => []), cuadro = (v: number) => Math.min(19, Math.max(0, Math.floor(v / 50)))
+  for (const [h, anillos] of [...b.e.map(e => [e[0] / 10, e[4]] as const), ...(b.o ?? []).map(o => [o[0] / 10, [o[1]]] as const), ...(b.m ?? []).map(a => [Infinity, [a]] as const)]) {
+    const lineas = anillos.map(metros), l = lineas[0], o: Bulto = { lineas, techo: 0, x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 }
+    for (let i = 0; i < l.length; i += 2) {
+      o.techo += alturaPlana(relieve, l[i] + ox, l[i + 1] + oy) / l.length * 2
+      o.x0 = Math.min(o.x0, l[i]); o.x1 = Math.max(o.x1, l[i]); o.y0 = Math.min(o.y0, l[i + 1]); o.y1 = Math.max(o.y1, l[i + 1])
+    }
+    o.techo += h
+    for (let j = cuadro(o.y0 - 1); j <= cuadro(o.y1 + 1); j++) for (let i = cuadro(o.x0 - 1); i <= cuadro(o.x1 + 1); i++) bultos[j * 20 + i].push(o)
+  }
+  /** Sin las casas que se meten del bloque de junto, cerca de la orilla no se sabe si el hilo libra: casi ninguna entra más de 11 m. */
+  const orilla = b.o ? 0 : 11
+  type Poste = { x: number; y: number; z: number; ux: number; uy: number; s: number }
+  /** Hilos de poste a poste: qué tan al lado, a qué altura y cuánto cuelgan. */
+  const HILOS = [[-0.45, 7.35], [0, 7.5], [0.45, 7.35], [0.1, 6.1]], cuelga = (g: number) => 2.16 * g * (1 - g)
+  /** Los hilos libran casas: pasan lejos del muro, o por encima de la azotea con todo y tinaco. */
+  const libra = (a: Poste, c: Poste) => {
+    const dx = c.x - a.x, dy = c.y - a.y, aire = 0.45 + 0.3
+    for (let k = 0, n = Math.ceil(Math.hypot(dx, dy)); k <= n; k++) {
+      const t = k / n, x = a.x + dx * t, y = a.y + dy * t, baja = a.z + (c.z - a.z) * t + 6.1 - cuelga(t) - 1.4
+      if (Math.min(x, y, LADO - x, LADO - y) < orilla) return false
+      for (const { lineas, techo, x0, y0, x1, y1 } of bultos[cuadro(y) * 20 + cuadro(x)]) {
+        if (techo < baja || x < x0 - aire || x > x1 + aire || y < y0 - aire || y > y1 + aire) continue
+        let dentro = false
+        for (const l of lineas) for (let i = 0, p = l.length - 2; i < l.length; p = i, i += 2) {
+          const ex = l[p] - l[i], ey = l[p + 1] - l[i + 1], q = Math.min(1, Math.max(0, ((x - l[i]) * ex + (y - l[i + 1]) * ey) / (ex * ex + ey * ey || 1)))
+          if (Math.hypot(x - l[i] - ex * q, y - l[i + 1] - ey * q) < aire) return false
+          if (l[i + 1] > y !== l[p + 1] > y && x < l[i] + (y - l[i + 1]) / ey * ex) dentro = !dentro
+        }
+        if (dentro) return false
+      }
+    }
+    return true
+  }
   const raya = (x: number, y: number, ux: number, uy: number, largo: number, ancho: number, k: number[]) => {
     const p = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c]) => {
       const X = x + ux * a * largo / 2 - uy * c * ancho / 2, Y = y + uy * a * largo / 2 + ux * c * ancho / 2
@@ -114,10 +158,22 @@ export function calles(b: Bloque, ox: number, oy: number, relieve: Malla, n: num
   }
   for (const { ancho, l } of vias) {
     if (ancho < 6) continue
-    let previo: number[] | null = null, s = 0
+    let previo: Poste | null = null, s = 0, paradas: Poste[] = []
     const total = l.reduce((t, _, i) => i > 1 && i % 2 === 0 ? t + Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]) : t, 0)
+    /** En una bifurcación no se juntan los postes de las dos calles. */
+    const solo = (x: number, y: number) => { for (let i = 0; i < postes.length; i += 4) if (Math.hypot(postes[i] - x, -postes[i + 2] - y) < 7) return false; return true }
     const lado = r() < 0.5 ? -1 : 1, conTope = ancho < 8 && total > 95 && r() < 0.4
-    let poste = 9 + r() * 8, auto = 7, arbol = 5 + r() * 12, guion = 3, tope = conTope ? total * (0.4 + r() * 0.2) : Infinity
+    let parada = 0, poste = 9 + r() * 8, auto = 7, arbol = 5 + r() * 12, guion = 3, tope = conTope ? total * (0.4 + r() * 0.2) : Infinity
+    /** Pone un poste y lo une con el anterior si el hilo pasa libre. */
+    const planta = (p: Poste, antes: Poste | null) => {
+      postes.push(p.x, p.z, -p.y, Math.atan2(p.uy, p.ux) - lado * Math.PI / 2)
+      const f = -lado * (0.55 + 1)
+      alumbra(p.x - p.uy * f, p.y + p.ux * f)
+      if (antes && Math.hypot(antes.x - p.x, antes.y - p.y) < 58 && libra(antes, p)) for (const [f, h] of HILOS) for (let e = 0; e < 5; e++) for (const g of [e / 5, (e + 1) / 5]) {
+        const x0 = antes.x - antes.uy * f, y0 = antes.y + antes.ux * f, x1 = p.x - p.uy * f, y1 = p.y + p.ux * f
+        cables.push(x0 + (x1 - x0) * g, antes.z + (p.z - antes.z) * g + h - cuelga(g), -(y0 + (y1 - y0) * g))
+      }
+    }
     // Recorre la calle cada medio metro y coloca cada cosa cuando le toca
     for (let q = 0; q + 3 < l.length; q += 2) {
       const L = Math.hypot(l[q + 2] - l[q], l[q + 3] - l[q + 1])
@@ -130,21 +186,26 @@ export function calles(b: Bloque, ox: number, oy: number, relieve: Malla, n: num
         return lee(asfalto, x, y) > -0.9
       }))
       // Un camellón es otra calzada a pocos metros: de ese lado no se estaciona nadie ni hay casas que alumbrar
-      const camellon = (t: number, c: number) => ancho >= 8 && [3, 5, 7, 9, 11, 13].some(d => { const [x, y] = en(t, c * (ancho / 2 + d)); return lee(asfalto, x, y) < -1.2 })
+      const camellon = (t: number, c: number) => (ancho >= 8 ? [3, 5, 7, 9, 11, 13] : [3, 5]).some(d => { const [x, y] = en(t, c * (ancho / 2 + d)); return lee(asfalto, x, y) < -1.2 })
       for (let t = 0; t < L; t += 0.5, s += 0.5) {
-        if (s >= poste) {
+        if (s >= parada) {
+          parada = s + 3
           const [x, y] = en(t, lado * (ancho / 2 + 0.55))
+          if (!ajeno(x, y) && lee(asfalto, x, y) > 0.25 && suelto(x, y, 0.5) && solo(x, y)) paradas.push({ x, y, z: alto(x, y), ux, uy, s })
+        }
+        if (s >= poste) {
+          const hasta = paradas.at(-1)
           poste = s + 3
-          if (!ajeno(x, y) && lee(asfalto, x, y) > 0.25 && suelto(x, y, 0.5)) {
-            const z = alto(x, y), giro = Math.atan2(uy, ux) - lado * Math.PI / 2
-            postes.push(x, z, -y, giro)
-            alumbra(...en(t, lado * (ancho / 2 - 1)) as [number, number])
-            if (previo && Math.hypot(previo[0] - x, previo[1] - y) < 58) {
-              for (const [f, h] of [[-0.45, 7.35], [0, 7.5], [0.45, 7.35], [0.1, 6.1]]) for (let e = 0; e < 5; e++) for (const g of [e / 5, (e + 1) / 5]) {
-                cables.push(previo[0] + (x - previo[0]) * g - uy * f, previo[2] + (z - previo[2]) * g + h - 0.9 * 4 * g * (1 - g) * 0.6, -(previo[1] + (y - previo[1]) * g + ux * f))
-              }
+          if (hasta && hasta.s > s - 3) {
+            // Donde la calle da vuelta, el hilo directo cortaría una casa: se acerca el siguiente poste hasta que libre
+            for (let vez = 0; previo && hasta.s - previo.s < 58 && vez < 4 && !libra(previo, hasta); vez++) {
+              const antes: Poste = previo, medio = [...paradas].reverse().find(p => p.s > antes.s + 9 && p.s < hasta.s - 9 && !arboles.some((_, i) => i % 3 === 0 && Math.hypot(arboles[i] - p.x, arboles[i + 1] - p.y) < 2.5) && libra(antes, p))
+              if (!medio) break
+              planta(medio, antes)
+              previo = medio
             }
-            previo = [x, y, z]
+            planta(hasta, previo)
+            previo = hasta; paradas = []
             poste = s + 36 + r() * 6
           }
         }
@@ -158,7 +219,7 @@ export function calles(b: Bloque, ox: number, oy: number, relieve: Malla, n: num
         if (s >= arbol) {
           arbol = s + 11 + r() * 15
           const c = r() < 0.5 ? -1 : 1, [x, y] = en(t, c * (ancho / 2 + 1.05))
-          if (r() < 0.42 && !ajeno(x, y) && lee(asfalto, x, y) > 0.7 && suelto(x, y, 1.3) && !(previo && Math.hypot(previo[0] - x, previo[1] - y) < 4)) arboles.push(x, y, r() < 0.4 ? -2.7 - r() * 0.9 : 3 + r() * 2.6)
+          if (r() < 0.42 && !ajeno(x, y) && lee(asfalto, x, y) > 0.7 && suelto(x, y, 1.3) && !(previo && Math.hypot(previo.x - x, previo.y - y) < 4)) arboles.push(x, y, r() < 0.4 ? -2.7 - r() * 0.9 : 3 + r() * 2.6)
         }
         if (s >= guion) {
           guion = s + 7

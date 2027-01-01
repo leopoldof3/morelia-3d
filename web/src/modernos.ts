@@ -1,8 +1,11 @@
 import { conTextura } from './textura'
 import * as THREE from 'three'
 import { azar, type Malla, altura } from './datos'
+import { Cristales, materialVidrio, Uso } from './cristal'
 import { Modelo } from './modelo'
+import type { Arbol } from './arboles'
 import { palma } from './oriente'
+import { yergue } from './esculturas'
 import { lados, Lienzo, type Punto, type Suelo } from './palacios'
 
 /** Volumen de una plaza: alto, anillos y, por lado, 0 oculto, 1 entre azoteas o 2 fachada. Sale de pipeline/plazas.py. */
@@ -13,8 +16,9 @@ const VIDRIO = '#7d99a6', OSCURO = '#4f6772', BLANCO = '#efece5', CONCRETO = '#c
 
 /** Obra moderna en dos mallas: muros y vidrio. */
 class Moderna {
-  muro = new Modelo(); vidrio = new Modelo()
+  muro = new Modelo(); vidrio: Cristales
   rotulos: THREE.Mesh[] = []
+  constructor(suelo: Suelo) { this.vidrio = new Cristales(suelo) }
   frente([p, q]: [Punto, Punto], alto = 0) { return { m: new Lienzo(this.muro, p, q, alto), v: new Lienzo(this.vidrio, p, q, alto) } }
   losa(anillos: Punto[][], y: number, color: string, vidrio = false) {
     const s = new THREE.Shape(anillos[0].map(p => new THREE.Vector2(...p)))
@@ -29,21 +33,67 @@ const dentro = (r: Punto[], x: number, y: number) => {
   return si
 }
 
+type Cuerpo = { alto: number; anillos: Punto[][]; marcas: string[][] }
+/** Abre los contornos de una plaza y corta las puntas de menos de 25°: un muro que se va adelgazando hasta cerrar en aguja no tiene azotea y su pretil se cruza con el del otro lado. */
+function sanea(piezas: Sitios[string]): Cuerpo[] {
+  const cuerpos = piezas.map(([alto, crudos, marcas]) => { let k = 0; const anillos = crudos.map(pares); return { alto, anillos, marcas: anillos.map(a => [...marcas.slice(k, k += a.length)]) } })
+  for (const cuerpo of cuerpos) cuerpo.anillos.forEach((a, n) => {
+    for (let i = 0; i < a.length; i++) {
+      const T = a[i], A = a[(i + a.length - 1) % a.length], B = a[(i + 1) % a.length], [la, lb] = [A, B].map(p => Math.hypot(p[0] - T[0], p[1] - T[1]))
+      const cos = ((A[0] - T[0]) * (B[0] - T[0]) + (A[1] - T[1]) * (B[1] - T[1])) / (la * lb || 1)
+      if (cos < .906) continue
+      // La punta se recorta por el lado largo hasta donde acaba el corto
+      const [L, l, corto] = la > lb ? [A, la, lb] : [B, lb, la], t = corto * cos / l, P: Punto = [T[0] + (L[0] - T[0]) * t, T[1] + (L[1] - T[1]) * t]
+      a[i] = P
+      // El vecino más bajo no dibujaba ese muro: ahí vuelve a quedar a la vista
+      for (const o of cuerpos) o.anillos.forEach((b, m) => {
+        for (let j = 0; j < b.length; j++) {
+          const U = b[j], V = b[(j + 1) % b.length], L = Math.hypot(V[0] - U[0], V[1] - U[1]) || 1
+          const [[s0, f0], [s1, f1]] = [T, P].map(p => [((p[0] - U[0]) * (V[0] - U[0]) + (p[1] - U[1]) * (V[1] - U[1])) / L, ((p[0] - U[0]) * (V[1] - U[1]) - (p[1] - U[1]) * (V[0] - U[0])) / L])
+          if (o === cuerpo || o.marcas[m][j] !== '0' || Math.max(Math.abs(f0), Math.abs(f1)) > .15 || Math.min(s0, s1) < -.15 || Math.max(s0, s1) > L + .15) continue
+          const cortes = [0, ...[s0, s1].sort((x, y) => x - y).filter(s => s > .2 && s < L - .2)], medio = (s0 + s1) / 2
+          b.splice(j, 1, ...cortes.map(s => [U[0] + (V[0] - U[0]) * s / L, U[1] + (V[1] - U[1]) * s / L] as Punto))
+          o.marcas[m].splice(j, 1, ...cortes.map((s, k) => medio > s && medio < (cortes[k + 1] ?? L) ? '2' : '0'))
+          j += cortes.length - 1
+        }
+      })
+    }
+  })
+  return cuerpos
+}
+
+/** Cuánto se alarga cada punta de un lado por metro que sale del paño, para que empalme a inglete con el de junto. */
+type Ingletes = [number, number]
+const inglete = (a: Punto, b: Punto, c: Punto) => {
+  const [ux, uy, vx, vy] = [b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]]
+  // En las puntas muy agudas se corta antes, o el pretil acabaría en aguja
+  return THREE.MathUtils.clamp(Math.tan(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy) / 2), -1.5, 1.5)
+}
+/** Bloque a todo lo largo de un lado, con sus puntas a inglete. */
+function corrido(m: Lienzo, [t0, t1]: Ingletes, y0: number, y1: number, f0: number, f1: number, color: string) {
+  const L = m.largo, g = new THREE.BoxGeometry(L, y1 - y0, f1 - f0).toNonIndexed(), p = g.attributes.position, f = (f0 + f1) / 2
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setX(i, x + (x < 0 ? -t0 : t1) * (p.getZ(i) + f)) }
+  g.computeVertexNormals()
+  return m.pon(g, color, L / 2, (y0 + y1) / 2, f)
+}
+
 /** Paño liso de una tienda grande, según fotos: color, si lleva aparador abajo y cuánto sube sobre la azotea. */
 type Pano = { color: string; bajo?: boolean; sube?: number; damero?: string }
 type Estilo = { paneles: string[]; zocalo: string; corona: string; techo: string; techos?: Record<number, string>; omite?: number[]; entre?: string; vidrio: number; modulo: number; arcos?: boolean; pano?: (x: number, y: number, alto: number) => Pano | undefined }
-function panoLiso(m: Lienzo, v: Lienzo, p: Pano, L: number, y0: number, piso: number, y1: number, r: () => number) {
+function panoLiso(m: Lienzo, v: Lienzo, p: Pano, L: number, t: Ingletes, y0: number, piso: number, y1: number, r: () => number) {
   const top = y1 + (p.sube ?? 0), bajo = p.bajo ? piso + 4.6 : y0
   if (p.bajo) {
     v.bloque(0, L, y0, bajo, -0.4, -0.2, OSCURO)
     for (let a = 0; a <= L; a += 6) m.bloque(a - 0.35, a + 0.35, y0, bajo, -0.4, 0.05, '#cfc8bd')
   }
-  m.bloque(0, L, bajo, top, -0.4, 0.05, p.color)
+  // La corona ya forra el último tramo: encimados, sus caras de atrás parpadean
+  corrido(m, t, bajo, y1 - 1.1, -0.4, 0.05, p.color)
+  if (p.sube) corrido(m, t, y1, top, -0.4, 0.05, p.color)
   if (p.sube) m.bloque(0, L, y1 - 1, top, -1.4, -0.4, p.color)
   const n = Math.max(1, Math.round(L / 2.6)), w = L / n
   if (p.damero) {
     for (let y = bajo; y < top - 0.8; y += 1.3) for (let k = 0; k < n; k++) if (r() < 0.32) m.bloque(k * w, (k + 1) * w, y, y + 1.25, 0.05, 0.09, p.damero)
-  } else for (let y = bajo + 3.2; y < top - 1; y += 3.2) m.bloque(0, L, y, y + 0.09, 0.05, 0.08, '#9d968b')
+  } else for (let y = bajo + 3.2; y < top - 1; y += 3.2) corrido(m, t, y, y + 0.09, 0.05, 0.08, '#9d968b')
 }
 /** Local de Altozano: pilastras de piedra ocre con basa oscura, toldo y ventanas de arco en la planta alta. */
 function localConArco(m: Lienzo, v: Lienzo, x0: number, x1: number, y0: number, piso: number, y1: number, j: number, e: Estilo, ultimo: boolean) {
@@ -141,19 +191,6 @@ function letrero(o: Moderna, lado: [Punto, Punto], texto: string, altura: number
   o.rotulos.push(letras)
 }
 
-/** Copa podada de jardinera, con bultos para que no se lea como esfera. */
-function copa(r: number, detalle = 1) {
-  const g = new THREE.IcosahedronGeometry(r, detalle), p = g.attributes.position
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i) / r, y = p.getY(i) / r, z = p.getZ(i) / r, b = 1 + .11 * Math.sin(x * 9 + y * 4) * Math.cos(z * 8 - y * 5) + .06 * Math.sin(y * 17 + x * 13 + z * 11)
-    p.setXYZ(i, p.getX(i) * b, p.getY(i) * b, p.getZ(i) * b)
-    // Normal de esfera un poco girada por los bultos: sombrea suave, sin facetas
-    const n = new THREE.Vector3(x + .35 * Math.cos(x * 9 + y * 4), y + .2 * Math.sin(y * 17 + x * 13), z - .35 * Math.sin(z * 8 - y * 5)).normalize()
-    g.attributes.normal.setXYZ(i, n.x, n.y, n.z)
-  }
-  return g
-}
-
 /** Frente del cine y sus dos alas de aparadores hacia las velarias. */
 function paseoAltozano(o: Moderna, suelo: Suelo, islas: number[][]) {
   const b = suelo(3175, -3040)
@@ -175,7 +212,7 @@ function paseoAltozano(o: Moderna, suelo: Suelo, islas: number[][]) {
       m.bloque(x - .25, x + .25, b + 11, b + 32, .1, .62, '#963d37')
     }
     for (const h of [5.2, 11]) m.bloque(0, w, b + h, b + h + .44, 0, 2.7, '#e1d3be')
-    v.bloque(0, w, b + 5.64, b + 6.8, 2.52, 2.6, VIDRIO)
+    o.vidrio.solo = true; v.bloque(0, w, b + 5.64, b + 6.8, 2.52, 2.6, VIDRIO); o.vidrio.solo = false
     m.bloque(0, w, b + 6.8, b + 6.91, 2.45, 2.65, GRIS)
     if (lado[0][0] > 3180) letrero(o, lado, 'PASEO ALTOZANO', b + 24, 34, .75)
   }
@@ -184,10 +221,7 @@ function paseoAltozano(o: Moderna, suelo: Suelo, islas: number[][]) {
     const y = suelo(x, n), z = -n
     o.muro.caja(4.35, 2.18, y - .35, y + .21, x, z, '#e4ad49', a)
       .caja(4.01, 1.86, y + .21, y + .28, x, z, '#7b8849', a)
-      .prisma(.16, 6, y + .26, y + 3.8, x, z, '#786049')
-    // Copa irregular de varios bultos, de 6 a 8 m de alto
-    const k = 1.3 + Math.abs(x * 7 + n * 3) % 10 / 14, g = x % 6
-    for (const [d, h, r, color] of [[0.2, 1.4, 1.5, '#5d7d42'], [0.95, 0.5, 1.25, '#6f8443'], [0.95, 0.25, 1.15, '#7d8740']] as const) o.muro.add(copa(r * k), color, x + Math.sin(g + h * 5) * d * k, y + 3 + h * k, z + Math.cos(g + h * 5) * d * k)
+    o.muro.plantas.push({ x, y: y + .2, z, alto: 5.6 + Math.abs(x * 7 + n * 3) % 10 / 4, especie: 'laurel', color: new THREE.Color().setHSL(0.24, 0.36, 0.23) })
   }
 }
 
@@ -244,27 +278,29 @@ function detallesPlazaMorelia(o: Moderna, suelo: Suelo, puntos: number[][]) {
 /** Fachadas, azoteas y equipos de una plaza a partir de sus volúmenes reales. */
 function plaza(o: Moderna, piezas: Sitios[string], e: Estilo, suelo: Suelo, semilla: number) {
   const r = azar(semilla)
-  for (const [i, [alto, crudos, marcas]] of piezas.entries()) {
+  for (const [i, { alto, anillos, marcas: todas }] of sanea(piezas).entries()) {
     // Bajo el estacionamiento de Escala no hay locales: lo arma conocidos/zona-plazas.ts
     if (e.omite?.includes(i)) continue
-    const anillos = crudos.map(pares), zs = anillos[0].map(p => suelo(...p)), base = zs.reduce((s, v) => s + v, 0) / zs.length, y1 = base + alto
-    let k = 0
-    for (const a of anillos) for (let i = 0; i < a.length; i++) {
-      const l: [Punto, Punto] = [a[i], a[(i + 1) % a.length]], marca = marcas[k++]
+    const zs = anillos[0].map(p => suelo(...p)), base = zs.reduce((s, v) => s + v, 0) / zs.length, y1 = base + alto
+    for (const [q, a] of anillos.entries()) for (let i = 0, N = a.length; i < N; i++) {
+      const marcas = todas[q], l: [Punto, Punto] = [a[i], a[(i + 1) % N]], marca = marcas[i], antes = (i + N - 1) % N, luego = (i + 1) % N
       if (marca === '0') continue
+      const t: Ingletes = [marcas[antes] === '0' ? 0 : inglete(a[antes], ...l), marcas[luego] === '0' ? 0 : inglete(...l, a[(i + 2) % N])]
       const { m, v } = o.frente(l), L = m.largo, piso = Math.min(suelo(...l[0]), suelo(...l[1])), y0 = marca === '2' ? piso - 1.5 : Math.min(piso, base) + 1
       if (marca === '1' || L < 5) {
-        m.bloque(0, L, y0, y1, -0.4, 0, e.pano?.((l[0][0] + l[1][0]) / 2, (l[0][1] + l[1][1]) / 2, alto)?.color ?? e.entre ?? e.paneles[0]).bloque(0, L, y1 - 0.5, y1, 0, 0.1, e.corona)
+        // La misma corona en todos los lados, para que no haga escalón en las esquinas
+        corrido(m, t, y0, y1 - 1.1, -0.4, 0, e.pano?.((l[0][0] + l[1][0]) / 2, (l[0][1] + l[1][1]) / 2, alto)?.color ?? e.entre ?? e.paneles[0])
+        corrido(m, t, y1 - 1.1, y1, -0.4, 0.3, e.corona)
         continue
       }
       const [mx, my] = [(l[0][0] + l[1][0]) / 2, (l[0][1] + l[1][1]) / 2], pb = Math.min(4.4, alto - 1.2)
-      m.bloque(0, L, y1 - 1.1, y1, -0.4, 0.3, e.corona)
+      corrido(m, t, y1 - 1.1, y1, -0.4, 0.3, e.corona)
       const liso = e.pano?.(mx, my, alto)
       if (liso) {
-        panoLiso(m, v, liso, L, y0, piso, y1, r)
+        panoLiso(m, v, liso, L, t, y0, piso, y1, r)
         continue
       }
-      m.bloque(0, L, y0, piso + 0.35, -0.4, 0.12, e.zocalo)
+      corrido(m, t, y0, piso + 0.35, -0.4, 0.12, e.zocalo)
       const n = Math.max(1, Math.round(L / e.modulo)), w = L / n, entrada = L > 34 ? Math.floor(n / 2) : -1
       for (let j = 0; j < n; j++) {
         const x0 = j * w, x1 = x0 + w, azarado = r()
@@ -318,7 +354,9 @@ function torrePisos(o: Moderna, t: Torre, suelo: Suelo) {
   const base = Math.min(...t.planta.map(p => suelo(...p))), y1 = base + t.alto, n = Math.round((t.alto - (t.pb ?? 5)) / t.piso), arranque = y1 - n * t.piso
   for (const l of lados(t.planta)) {
     const { m, v } = o.frente(l), L = m.largo
+    o.vidrio.niveles(arranque, t.piso, t.aletas && L / Math.max(1, Math.round(L / t.aletas)))
     v.bloque(0, L, base - 2, y1, -0.4, 0, t.vidrio)
+    o.vidrio.niveles()
     for (let i = 0; i <= n; i++) { const y = arranque + i * t.piso; const g = t.antepecho ?? 0.45; m.bloque(-0.05, L + 0.05, y - g, y + (i === n ? 1.1 : g), -0.2, t.antepecho && t.antepecho < 0.2 ? 0.08 : 0.4, t.losa) }
     if (t.aletas) for (let k = 0, c = Math.max(1, Math.round(L / t.aletas)); k <= c; k++) m.bloque(k * L / c - 0.16, k * L / c + 0.16, base - 2, y1 + 0.6, 0, 0.55, t.base ?? t.losa)
   }
@@ -374,13 +412,9 @@ function palacioArte(o: Moderna, suelo: Suelo) {
       v.pon(new THREE.CylinderGeometry(0.78, 0.78, 0.56, 18).rotateX(Math.PI / 2), OSCURO, a, b + 6.6, 0.12)
     }
   })
-  const [sx, sn] = [4340, -1439.8], s = suelo(sx, sn), V = '#51706a'
+  const [sx, sn] = [4340, -1439.8], s = suelo(sx, sn)
   m.caja(3.6, 3.6, s - 1, s + 2.3, sx, -sn, '#cf8579').caja(3.8, 3.8, s + 2.3, s + 2.5, sx, -sn, '#b87064')
-  m.add(new THREE.ConeGeometry(1.7, 2.4, 11, 3, true).scale(1.25, 1, 0.8), V, sx, s + 3.7, -sn).prisma(0.3, 8, s + 4.6, s + 5.7, sx, -sn, V, 0.38).add(new THREE.SphereGeometry(0.27, 9, 7), V, sx, s + 6.2, -sn)
-  for (const k of [-1, 1]) {
-    m.add(new THREE.SphereGeometry(1.15, 9, 7).scale(1.1, 1.05, 0.28).rotateZ(k * 0.5), V, sx + k * 1.6, s + 4.5, -sn)
-    m.add(new THREE.CylinderGeometry(0.09, 0.12, 1.4, 6).rotateZ(-k * 0.6), V, sx + k * 0.7, s + 6, -sn)
-  }
+  yergue('bailarina', sx, sn, s + 2.5, 252, 2.05)
 }
 
 /** El Domo, junto al estadio: cubierta de vidrio oscuro con nervios sobre un anillo blanco. */
@@ -407,8 +441,8 @@ function jardines(o: Moderna, puntos: Jardines, suelo: Suelo) {
     } else if (tipo === 2) palma(m, x, b, z, 6 + i % 4)
     else {
       const h = 3.2 + i % 3 * 0.6
-      m.caja(2.4, 2.4, b - 0.5, b + 0.55, x, z, '#d9cdbb', i).caja(2, 2, b + 0.55, b + 0.8, x, z, VERDES[2], i).prisma(0.16, 6, b + 0.6, b + h, x, z, '#7a6248')
-      m.add(copa(1.7).scale(1, 0.85, 1), VERDES[i % 3], x, b + h + 0.8, z).add(copa(1.15), VERDES[(i + 1) % 3], x + 0.9, b + h + 0.3, z + 0.5)
+      m.caja(2.4, 2.4, b - 0.5, b + 0.55, x, z, '#d9cdbb', i).caja(2, 2, b + 0.55, b + 0.8, x, z, VERDES[2], i)
+      m.plantas.push({ x, y: b + 0.7, z, alto: h + 1.4, especie: i % 3 ? 'laurel' : 'podado', color: new THREE.Color().setHSL(0.225 + i % 3 * 0.015, 0.36, 0.24) })
     }
   })
 }
@@ -434,42 +468,17 @@ export function materialMuro(arriba = 0.12, juntas = true) {
       vec2 junta = smoothstep(vec2(0.), .009 + huella, abs(fract(modulo + .5) - .5));
       float visible = 1. - smoothstep(.06, .25, max(huella.x, huella.y));
       if (${juntas} && !hierba && abs(vCara.y) < .3) diffuseColor.rgb *= mix(1., .77 + .23 * junta.x * junta.y, visible);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * (inverseTransformDirection(normal, viewMatrix).y > .7 ? ${arriba.toFixed(2)} : 1.);`) }
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * mix(1., ${arriba.toFixed(2)}, smoothstep(.4, .92, normalize(vCara).y));`) }
   return m
 }
-/** Muro cortina: cancelería por piso y módulo, reflejo del cielo y, de noche, algunos paños encendidos. */
-function materialVidrio() {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.07, metalness: 0.55, emissive: '#ffd08a', emissiveIntensity: 0 })
-  m.customProgramCacheKey = () => 'vidrio'
-  m.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo, vCara;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMundo = (modelMatrix * vec4(position, 1.)).xyz;\nvCara = mat3(modelMatrix) * normal;')
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo, vCara;\nfloat azarV(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nvec2 panel;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      // Con la normal de la pieza: sacada por derivadas tiembla y, a kilómetros del origen, mueve los módulos
-      vec3 cara = normalize(vCara);
-      vec2 rumbo = length(cara.xz) > .3 ? normalize(vec2(-cara.z, cara.x)) : vec2(1., 0.);
-      rumbo *= sign(rumbo.x + rumbo.y * .01);
-      panel = abs(cara.y) > .8 ? vMundo.xz / 2. : vec2(dot(vMundo.xz, rumbo) / 1.6, vMundo.y / 1.75);
-      vec2 grueso = fwidth(panel), marco = smoothstep(vec2(0.), vec2(.05) + grueso, fract(panel));
-      float cercaV = 1. - smoothstep(.25, .8, max(grueso.x, grueso.y));
-      vec3 vista = normalize(cameraPosition - vMundo);
-      vec3 reflejo = reflect(-vista, cara);
-      float cieloV = smoothstep(-.52, .20, reflejo.y);
-      diffuseColor.rgb *= mix(vec3(.69,.67,.64), vec3(1.14,1.28,1.4), cieloV);
-      diffuseColor.rgb *= .86 + .24 * azarV(floor(panel));
-      diffuseColor.rgb *= mix(1., mix(.5, 1., marco.x * marco.y), cercaV);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance *= abs(normalize(vCara).y) > .62 ? vec3(.32,.38,.42) : vec3(1.) * step(.52, azarV(floor(panel / vec2(3., 2.)) + 4.7)) * (.35 + .65 * azarV(floor(panel) + 1.3)) * mix(1., marco.x, cercaV);`)
-  }
-  return m
-}
-
 export type DatosPlazas = { volumenes: Sitios; jardines: Record<string, Jardines> }
 export function modernos(relieve: Malla, { volumenes: sitios, jardines: patios }: DatosPlazas) {
   const suelo: Suelo = (x, y) => altura(relieve, x, y), muro = materialMuro(), vidrio = materialVidrio(), group = new THREE.Group()
+  const plantas: Arbol[] = []
   const obra = (haz: (o: Moderna) => void) => {
-    const o = new Moderna()
+    const o = new Moderna(suelo)
     haz(o)
+    plantas.push(...o.muro.plantas)
     o.rotulos.forEach(letras => group.add(letras))
     for (const [m, k] of [[o.muro, muro], [o.vidrio, vidrio]] as const) if (m.piezas.length) group.add(m.malla(k, 0, 0, 0))
   }
@@ -482,6 +491,7 @@ export function modernos(relieve: Malla, { volumenes: sitios, jardines: patios }
     'plaza-morelia': { paneles: ['#565b62', '#ecebe7', '#4b5057', '#ecebe7'], zocalo: '#8a3a30', corona: '#c9cccf', techo: '#c9c9c4', techos: { 7: '#a5a8a8', 10: '#a5a8a8', 12: '#7f4a40', 13: '#dddcd6', 14: '#7f4a40', 16: '#7f4a40', 20: '#a9acab', 21: '#deded9', 22: '#deded9' }, omite: [0, 5], entre: '#bdbfbd', vidrio: 0.12, modulo: 9 },
   }
   Object.entries(sitios).forEach(([k, piezas], i) => estilos[k] && obra(o => {
+    o.vidrio.uso = Uso.tienda
     plaza(o, piezas, estilos[k], suelo, 71 + i)
     jardines(o, (patios[k] ?? []).filter(([x, y]) => k !== 'altozano' || !TIENDAS.some(r => dentro(r, x, y))), suelo)
     if (k === 'altozano') { velasAltozano(o, suelo); paseoAltozano(o, suelo, patios.islas) }
@@ -491,5 +501,5 @@ export function modernos(relieve: Malla, { volumenes: sitios, jardines: patios }
   obra(o => esquinaVentura(o, suelo))
   obra(o => palacioArte(o, suelo))
   obra(o => domo(o, suelo))
-  return { group, muro, vidrio }
+  return { group, muro, vidrio, plantas }
 }

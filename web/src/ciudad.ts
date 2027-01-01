@@ -1,10 +1,21 @@
 import { conTextura } from './textura'
 import * as THREE from 'three'
-import { PISO, TONOS, VANO } from './colores'
-import { altura, AREA, cargar, esquina, LADO, metros, type Bloque, type Construido, type Indice, type Lote, type Malla } from './datos'
-import { formaArbol, formaPodado, formaMata, formaPoste, formaTinaco, lente, type materiales } from './materiales'
+import { PISO, Planta, TONOS, uso, VANO } from './colores'
+import { altura, AREA, cargarBin, esquina, LADO, metros, type Bloque, type Construido, type Indice, type Lote, type Malla } from './datos'
+import { arboleda, type Arbol } from './arboles'
+import { estorba } from './esculturas'
+import { formaPoste, formaTinaco, lente, type materiales } from './materiales'
 
 type Cercano = { grupo: THREE.Group; suelo: THREE.MeshStandardMaterial; campo: THREE.DataTexture }
+
+/** Planta de baldío según su talla, de 0.5 a 1.6: matas secas y bajas, y unos cuantos huizaches abiertos desde el suelo. */
+function matorral(x: number, y: number, z: number, talla: number): Arbol {
+  const s = talla * 37 % 1, t = talla * 91 % 1, huizache = talla > 1.38
+  return {
+    x, y: y - (huizache ? .25 : .08), z, alto: huizache ? 1.7 + s * 1.3 : talla * .85, ancho: huizache ? 1.15 + t * .35 : 1.1 + t * .7, especie: huizache ? 'fresno' : 'seto', cal: 0,
+    color: new THREE.Color().setHSL(.15 + s * .07, .2 + t * .14, .17 + s * .09),
+  }
+}
 
 /** Todos los edificios como cajas, y con detalle completo en los bloques cercanos al punto que se mira. */
 export class Ciudad {
@@ -16,14 +27,14 @@ export class Ciudad {
   private queridos = new Set<string>()
   private obra = new Worker(new URL('./obra.worker.ts', import.meta.url), { type: 'module' })
   private datos = new Map<string, Bloque>()
-  private arbol: THREE.BufferGeometry; private podado = formaPodado()
   private tinaco = formaTinaco()
   private tinacoClaro = formaTinaco('#cfc9bc')
   /** Los bloques comparten esta forma: al llegar el poste de Blender cambia en todos. */
   readonly poste = formaPoste()
-  private mata = formaMata()
   /** Autos junto a la banqueta de cada bloque cercano: x, y, giro y semilla. */
   readonly autos = new Map<string, Float32Array>()
+  /** Lo que hace falta para andar por cada bloque cercano: calles como ancho y eje en metros, pasos a desnivel y postes. */
+  readonly trazas = new Map<string, { calles: [ancho: number, eje: number[]][]; zanjas: number[][][]; postes: [x: number, y: number, r: number][] }>()
   /** Imagen satelital de toda la zona. */
   readonly mapa: THREE.Texture
   private sueloLejano: THREE.MeshStandardMaterial
@@ -31,8 +42,7 @@ export class Ciudad {
   private fallos = new Map<string, number>()
 
   constructor(private relieve: Malla, private indice: Indice, private foto: HTMLImageElement, private mat: ReturnType<typeof materiales>,
-    private op: { movil: boolean; px: number; radio: number; anisotropy: number; portales: number[][]; cambio: () => void }) {
-    this.arbol = formaArbol(op.movil)
+    private op: { hojas: THREE.Material; movil: boolean; px: number; radio: number; anisotropy: number; portales: number[][]; cambio: () => void }) {
     const map = this.mapa = new THREE.Texture(foto)
     // Fuera de la zona el horizonte la repite en espejo
     map.wrapS = map.wrapT = THREE.MirroredRepeatWrapping
@@ -59,7 +69,7 @@ export class Ciudad {
       g.setAttribute('uv1', uvLocal)
       g.computeBoundingSphere()
       const m = new THREE.Mesh(g, this.sueloLejano)
-      m.receiveShadow = true
+      m.receiveShadow = true; m.userData.suelo = true
       this.suelos.set(clave, m)
       this.grupo.add(m)
     }
@@ -83,33 +93,34 @@ export class Ciudad {
 
   /** Agrega las cajas de toda la ciudad. */
   async cargaLejos() {
-    const datos = new DataView(await (await cargar('lejos.bin')).arrayBuffer()), caja = new THREE.BoxGeometry().translate(0, 0.5, 0)
+    const b = new Uint8Array(await cargarBin('lejos.bin')), total = b.length / 12, caja = new THREE.BoxGeometry().translate(0, 0.5, 0)
     // La cara inferior nunca se ve
     const indice = Array.from(caja.index!.array)
     caja.setIndex([...indice.slice(0, 18), ...indice.slice(24)])
     const o = new THREE.Object3D()
+    // Doce columnas de un byte (`guarda_cajas` en pipeline/zona.py); los números de dos bytes ocupan dos
+    const par = (c: number, i: number) => b[c * total + i] | b[(c + 1) * total + i] << 8
     let i = 0
     // El orden del archivo es por clave numérica: columna * 100 + fila
     const claves = Object.entries(this.indice.lejos).map(([k, n]) => ({ k, n, orden: Number(k.split('_')[0]) * 100 + Number(k.split('_')[1]) })).sort((a, b) => a.orden - b.orden)
     for (const { k, n } of claves) {
-      const [ox, oy] = esquina(k), g = caja.clone(), techo = new Float32Array(n * 3), trama = new Float32Array(n * 2)
+      const [ox, oy] = esquina(k), g = caja.clone(), techo = new Float32Array(n * 3), trama = new Float32Array(n * 4)
       const mesh = new THREE.InstancedMesh(g, this.mat.caja, n)
       mesh.position.set(ox, 0, -oy)
       for (let q = 0; q < n; q++, i++) {
-        const at = i * 12, x = datos.getUint16(at, true) / 2 + AREA.west, y = datos.getUint16(at + 2, true) / 2 + AREA.south
-        const h = datos.getUint8(at + 8) / 2, tipo = datos.getUint8(at + 10), tono = TONOS[tipo][datos.getUint8(at + 11)]
+        const x = par(0, i) / 2 + AREA.west, y = par(2, i) / 2 + AREA.south
+        const h = b[8 * total + i] / 2, tipo = b[10 * total + i], semilla = b[11 * total + i], tono = TONOS[tipo][semilla]
         o.position.set(x - ox, altura(this.relieve, x, y) - 1, oy - y)
-        o.rotation.y = datos.getUint8(at + 9) / 256 * Math.PI
-        o.scale.set(datos.getUint16(at + 4, true) / 10, h + 1, datos.getUint16(at + 6, true) / 10)
+        o.rotation.y = b[9 * total + i] / 256 * Math.PI
+        o.scale.set(par(4, i) / 10, h + 1, par(6, i) / 10)
         o.updateMatrix()
         mesh.setMatrixAt(q, o.matrix)
         mesh.setColorAt(q, tono.muro)
         tono.techo.toArray(techo, q * 3)
-        trama[q * 2] = VANO[tipo]
-        trama[q * 2 + 1] = PISO[tipo]
+        trama.set([VANO[tipo], PISO[tipo], semilla, uso(tipo, Planta.caja, tipo === 1 ? 2 + (semilla >> 4 & 1) : 1)], q * 4)
       }
       g.setAttribute('techo', new THREE.InstancedBufferAttribute(techo, 3))
-      g.setAttribute('trama', new THREE.InstancedBufferAttribute(trama, 2))
+      g.setAttribute('trama', new THREE.InstancedBufferAttribute(trama, 4))
       mesh.castShadow = mesh.receiveShadow = true
       mesh.visible = !this.cerca.has(k)
       mesh.computeBoundingSphere()
@@ -189,23 +200,21 @@ export class Ciudad {
         g.setAttribute('normal', new THREE.BufferAttribute(l.nor, 4, true))
         g.setAttribute('color', new THREE.BufferAttribute(l.col, 4, true))
         g.setAttribute('uv', new THREE.BufferAttribute(l.uv, 2))
+        if (l.tra.length) g.setAttribute('trama', new THREE.BufferAttribute(l.tra, 4))
         const mesh = new THREE.Mesh(g, m)
         mesh.castShadow = mesh.receiveShadow = true
         grupo.add(mesh)
       }
-      for (const { fachada, liso, baja, reja, bosque } of c.partes) {
+      for (const { fachada, liso, reja, bosque } of c.partes) {
         malla(fachada, this.mat.fachada)
         malla(liso, this.mat.liso)
-        malla(baja, this.mat.baja)
         malla(reja, this.mat.reja)
         bosque.forEach(({ matriz, color }, i) => {
           if (!matriz.length) return
-          const t = new THREE.InstancedMesh(i ? this.podado : this.arbol, this.mat.arbol, matriz.length / 16)
-          t.instanceMatrix = new THREE.InstancedBufferAttribute(matriz, 16)
-          t.instanceColor = new THREE.InstancedBufferAttribute(color, 3)
-          t.castShadow = t.receiveShadow = true
-          t.computeBoundingSphere()
-          grupo.add(t)
+          grupo.add(arboleda(this.op.hojas, Array.from({ length: matriz.length / 16 }, (_, k): Arbol => {
+            const m = matriz.subarray(k * 16, k * 16 + 16), ancho = Math.hypot(m[0], m[2]) / m[5]
+            return { x: m[12] + x, y: m[13], z: m[14] - y, alto: m[5], ancho, giro: Math.atan2(m[8], m[0]), color: new THREE.Color().fromArray(color, k * 3), especie: i ? 'podado' : undefined }
+          }).filter(a => !estorba(a.x, -a.z))))
         })
       }
       for (const [forma, v] of [[this.tinaco, c.tinacos], [this.tinacoClaro, c.tinacosClaros]] as const) if (v.length) {
@@ -230,7 +239,7 @@ export class Ciudad {
         grupo.add(t)
       }
       instancias(this.poste, this.mat.poste, v.postes, true, (o, a) => { o.rotation.y = a })
-      instancias(this.mata, this.mat.mata, v.matas, false, (o, a) => { o.rotation.y = a * 40; o.scale.set(a * 1.25, a, a * 1.1) })
+      if (v.matas.length) grupo.add(arboleda(this.op.hojas, Array.from({ length: v.matas.length / 4 }, (_, i) => matorral(v.matas[i * 4] + x, v.matas[i * 4 + 1], v.matas[i * 4 + 2] - y, v.matas[i * 4 + 3]))))
       const trazos = (m: THREE.Object3D & { geometry: THREE.BufferGeometry }, pos: Float32Array) => {
         if (!pos.length) return
         m.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3))
@@ -244,6 +253,12 @@ export class Ciudad {
       pintura.geometry.setAttribute('normal', new THREE.BufferAttribute(v.pintura.map((_, i) => i % 3 === 1 ? 1 : 0), 3))
       trazos(pintura, v.pintura)
       if (v.autos.length) this.autos.set(clave, v.autos)
+      const lleva = (l: number[]) => metros(l).map((k, i) => k + (i % 2 ? y : x))
+      this.trazas.set(clave, {
+        calles: [...bloque.c.filter(c => c[0] === 0 && c[1] >= 45).map(([, a, l]): [number, number[]] => [a / 10, lleva(l)]), ...(bloque.v ?? []).map(([a, l]): [number, number[]] => [a / 10, lleva(l)])],
+        zanjas: bloque.a.filter(a => a[0] === 'zanja').map(a => a[1].map(lleva)),
+        postes: Array.from({ length: v.postes.length / 4 }, (_, i) => [v.postes[i * 4] + x, y - v.postes[i * 4 + 2], .17]),
+      })
       const campo = new THREE.DataTexture(v.campo, v.lado, v.lado)
       campo.magFilter = THREE.LinearFilter
       campo.minFilter = THREE.LinearMipmapLinearFilter
@@ -272,6 +287,7 @@ export class Ciudad {
     c.suelo.dispose()
     c.campo.dispose()
     this.autos.delete(k)
+    this.trazas.delete(k)
     this.cerca.delete(k)
     const caja = this.lejos.get(k)
     if (caja) caja.visible = true

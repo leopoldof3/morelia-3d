@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 import { azar } from '../datos'
 import type { Modelo } from '../modelo'
-import { palma } from '../oriente'
 import { lados, type Lienzo, type Punto } from '../palacios'
-import type { Obra, Taller } from './taller'
+import { Claro } from '../vanos'
+import { tapia, type Obra, type Taller } from './taller'
 
 /** Hitos sueltos de los siglos XX y XXI: La Harinera, el edificio del INE, domos, arena, hospital, mercado, teatro y dos fuentes. */
 type P3 = [x: number, norte: number, alto: number]
@@ -54,11 +54,11 @@ function barandal(m: Modelo, p: P3, q: P3, h: number, color: string, paso = 1.5,
   veces(n + 1, i => { const [x, y, z] = en(i / n, 0); m.prisma(g * 0.55, 4, z, z + h, x, -y, color) })
 }
 /** Vano de medio punto con marco pintado que sale del muro. */
-function arco(l: Lienzo, a: number, y: number, w: number, h: number, marco: string, vidrio: string, j = 0.17) {
+function arco(l: Lienzo, a: number, y: number, w: number, h: number, marco: string, hoja: string, j = 0.17) {
   const s = (e: number) => { const r = w / 2 + e, f = new THREE.Shape(); f.moveTo(-r, -e).lineTo(-r, h - w / 2).absarc(0, h - w / 2, r, Math.PI, 0, true).lineTo(r, -e).closePath(); return f }
   const f = s(j)
   f.holes.push(s(0))
-  l.pon(new THREE.ExtrudeGeometry(f, { depth: 0.12, bevelEnabled: false, curveSegments: 6 }), marco, a, y, 0).pon(new THREE.ShapeGeometry(s(0), 6), vidrio, a, y, 0.03)
+  l.pon(new THREE.ExtrudeGeometry(f, { depth: 0.12, bevelEnabled: false, curveSegments: 6 }), marco, a, y, 0).claro(Claro.medioPunto, a, y, w, h, 0.03, hoja)
 }
 
 /** Muro con vanos rectos calados: [eje, ancho, piso, alto]. */
@@ -97,7 +97,7 @@ function verja(t: Taller, linea: Punto[], h: number, base: number, color = '#343
 // ── La Harinera ───────────────────────────────────────────────────
 
 function harinera(t: Taller) {
-  const b = Math.min(t.suelo(-560, 565), t.suelo(-500, 565)) + 0.1, m = t.liso, FILO = '#8a3a35', ROJO = '#84504a', AMARILLO = '#c9a53f', OSCURO = '#3c454b'
+  const b = Math.min(t.suelo(-560, 565), t.suelo(-500, 565)) + 0.1, m = t.liso, FILO = '#8a3a35', ROJO = '#84504a', AMARILLO = '#c9a53f'
   // Cuerpo aerodinámico: seis bandas de ventana que dan la vuelta a la punta redonda del poniente
   const T = b + 16, arcoO = Array.from({ length: 13 }, (_, i): Punto => polar([-570, 571], 6, 180 + i * 15)), nave: Punto[] = [[-550, 565], ...arcoO, [-550, 577]]
   t.losa('liso', nave, T - 0.7, '#b7aea2').losa('liso', nave.map(([x, y]): Punto => [x, y]), b + 1, '#6d6760')
@@ -118,10 +118,10 @@ function harinera(t: Taller) {
   // Caseta con ventana redonda y cubo de escalera junto al molino
   const torrecilla = (x0: number, y0: number, x1: number, y1: number, a: number, z: number) => { caja(m, x0, y0, x1, y1, a, z, BLANCO); caja(m, x0 - 0.1, y0 - 0.1, x1 + 0.1, y1 + 0.1, z, z + 0.12, FILO) }
   torrecilla(-557.5, 566.2, -552.2, 571.5, T - 1, T + 1.7)
-  t.lienzo('liso', [[-557.5, 566.2], [-552.2, 566.2]]).pon(new THREE.CylinderGeometry(0.55, 0.55, 0.1, 16).rotateX(Math.PI / 2), OSCURO, 2.6, T + 0.75, 0.04)
-  t.lienzo('liso', [[-557.5, 571.5], [-557.5, 566.2]]).bloque(1.6, 3.2, T + 0.5, T + 1.1, 0, 0.05, OSCURO)
+  t.lienzo('liso', [[-557.5, 566.2], [-552.2, 566.2]]).claro(Claro.oculo, 2.6, T + 0.2, 1.1, 1.1, 0.04)
+  t.lienzo('liso', [[-557.5, 571.5], [-557.5, 566.2]]).hueco(1.6, 3.2, T + 0.5, T + 1.1, 0.05, '#3d3f40', Claro.cancel)
   torrecilla(-550.2, 564.8, -545.9, 571, b - 3, T + 2.1)
-  t.lienzo('liso', [[-550.2, 571], [-550.2, 564.8]]).bloque(3.4, 4.3, T + 0.2, T + 1.4, 0, 0.05, OSCURO)
+  t.lienzo('liso', [[-550.2, 571], [-550.2, 564.8]]).hueco(3.4, 4.3, T + 0.2, T + 1.4, 0.05, '#3d3f40', Claro.cancel)
   m.prisma(0.06, 5, T + 2.1, T + 7.5, -548, -568, '#8d8f90', 0.02)
 
   // Molino de 1922: dos arcos por piso al poniente y tres al sur
@@ -129,7 +129,7 @@ function harinera(t: Taller) {
   lados(mol).forEach((l, i) => {
     const c = t.lienzo('liso', l)
     c.bloque(0, c.largo, b - 3, M, -0.4, 0, BLANCO).bloque(-0.12, c.largo + 0.12, M - 0.5, M - 0.32, 0, 0.14, '#dddad3').bloque(-0.2, c.largo + 0.2, M - 0.18, M, 0, 0.24, '#dddad3')
-    if (i === 0) for (const [a, w] of [[1.9, 1], [4.9, 1], [7.9, 1]]) for (const [k, y] of [6.9, 3.7, 0.6].entries()) arco(c, a, b + y, a === 4.9 && k === 1 ? 1.5 : w, 2, FILO, OSCURO)
+    if (i === 0) for (const [a, w] of [[1.9, 1], [4.9, 1], [7.9, 1]]) for (const [k, y] of [6.9, 3.7, 0.6].entries()) arco(c, a, b + y, a === 4.9 && k === 1 ? 1.5 : w, 2, FILO, '#d9d4c8')
     if (i === 3) for (const a of [6.9, 10.1]) for (const y of [6.9, 3.7, 0.6]) arco(c, a, b + y, 1, 2, FILO, '#cfd3d2')
   })
   t.losa('liso', mol, M - 0.02, '#b9b2a8')
@@ -145,12 +145,12 @@ function harinera(t: Taller) {
     for (const a of [1.35, 2.25, 3.15]) s.bloque(a - 0.05, a + 0.05, b + y, b + y + 2.7, 0, 0.09, '#5c6164')
     for (const k of [0, 0.9, 1.8, 2.7]) s.bloque(1.3, 3.2, b + y + k - 0.04, b + y + k + 0.04, 0, 0.09, '#5c6164')
   }
-  o.bloque(1.2, 3.2, b + 13.4, b + 15.3, 0, 0.05, OSCURO).bloque(1.9, 3, b + 11.6, b + 12.6, 0, 0.05, OSCURO)
+  o.hueco(1.2, 3.2, b + 13.4, b + 15.3, 0.05, '#3d3f40', Claro.cancel).hueco(1.9, 3, b + 11.6, b + 12.6, 0.05, '#3d3f40', Claro.cancel)
 
   // Diez silos en fila (dos de fondo) con la galería de ventanitas cuadradas encima
   const S = b + 11.4, G = b + 14.3, paso = 4.9, cil = (r: number, y0: number, y1: number, x: number, y: number, k: string, n = 18) => m.add(new THREE.CylinderGeometry(r, r, y1 - y0, n, 1, true), k, x, (y0 + y1) / 2, -y)
   caja(m, X1 - 0.1, 560.4, -529.5, 566, b - 3, b + 14.1, BLANCO); caja(m, X1 - 0.2, 560.3, -529.4, 566.1, b + 14.1, b + 14.24, FILO)
-  t.lienzo('liso', [[X1, 560.4], [-529.5, 560.4]]).pon(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 14).rotateX(Math.PI / 2), OSCURO, 0.95, b + 12.5, 0.04)
+  t.lienzo('liso', [[X1, 560.4], [-529.5, 560.4]]).claro(Claro.oculo, 0.95, b + 12, 1, 1, 0.04)
   caja(m, -529.6, 564.4, -480.4, 569.6, b - 3, S - 0.2, '#dcdad5')
   veces(10, i => {
     const x = -529.5 + (i + 0.5) * paso
@@ -190,8 +190,8 @@ function harinera(t: Taller) {
   caja(m, -524, 576.6, -515.8, 583, A, b + 36.8, '#eceae4'); caja(m, -524.1, 576.5, -515.7, 583.1, b + 36.8, b + 36.96, FILO)
   caja(m, -515.8, 576.9, -506.9, 582.7, A, b + 32.2, '#eceae4'); caja(m, -515.8, 576.8, -506.8, 582.8, b + 32.2, b + 32.34, FILO)
   const cj = t.lienzo('liso', [[-524, 576.6], [-506.9, 576.6]])
-  cj.bloque(3.3, 6.2, b + 33.2, b + 34.1, 0, 0.05, OSCURO).bloque(2.6, 4.6, A + 1.4, A + 2.4, 0, 0.05, OSCURO).bloque(6, 6.9, A + 0.3, A + 2.2, 0, 0.05, AMARILLO)
-  for (const a of [9.6, 14]) cj.bloque(a, a + 2, A + 1.3, A + 2.2, -0.4, -0.25, OSCURO)
+  cj.hueco(3.3, 6.2, b + 33.2, b + 34.1, 0.05, '#3d3f40', Claro.cancel).hueco(2.6, 4.6, A + 1.4, A + 2.4, 0.05, '#3d3f40', Claro.cancel).bloque(6, 6.9, A + 0.3, A + 2.2, 0, 0.05, AMARILLO)
+  for (const a of [9.6, 14]) cj.hueco(a, a + 2, A + 1.3, A + 2.2, -0.25, '#3d3f40', Claro.cancel)
   m.prisma(0.08, 5, b + 36.9, b + 42, -520, -579, '#8d8f90', 0.02).prisma(0.06, 5, b + 36.9, b + 40, -522.6, -578, '#8d8f90', 0.02)
   // Torre de escalera de acero
   const E = [-529.4, 577.4, -526.2, 581.8], Z = b + 31.2
@@ -232,7 +232,7 @@ function ine(t: Taller) {
     m.caja(W * 2, F, -3, B, 0, -F / 2, LAD).caja(W * 2 + 0.1, F + 0.1, B, T + 0.9, 0, -F / 2, '#f4f4f1').caja(W * 2 - 0.6, F - 0.6, T + 0.86, T + 0.94, 0, -F / 2, '#84504a')
     // Último piso remetido: terrazas al sur, a los dos lados del cuerpo central
     m.caja(W * 2 - 1.6, F - 5.6, T, A + 0.7, 0, -F / 2 - 2.2, '#f4f4f1').caja(W * 2 - 2.4, F - 6.4, A + 0.68, A + 0.74, 0, -F / 2 - 2.2, '#c3c6c5')
-    const hueco = (l: Lienzo, a: number, y: number) => { l.bloque(a - 0.62, a + 0.62, y, y + 1.55, 0, 0.09, VID).bloque(a - 0.04, a + 0.04, y, y + 1.55, 0.09, 0.13, '#eeeeea').bloque(a - 0.62, a + 0.62, y + 0.75, y + 0.83, 0.09, 0.13, '#eeeeea') }
+    const hueco = (l: Lienzo, a: number, y: number) => { l.claro(Claro.ventana, a, y, 1.24, 1.55, 0.09, '#e4e4df') }
     veces(3, i => {
       const y = B + i * P + 1.6
       veces(8, j => { hueco(L.s, 2.2 + j * 2.75, y); if (j < 6) hueco(L.s, 41.2 + j * 3.2, y) })
@@ -279,8 +279,8 @@ function ine(t: Taller) {
       c.bloque(0, L, -3, al, -0.5, 0, PIE)
       if (i % 2) {
         c.pon(new THREE.ExtrudeGeometry(new THREE.Shape([[0, 0], [L, 0], [L / 2, cu - al]].map(q => new THREE.Vector2(...q as Punto))), { depth: 0.5, bevelEnabled: false }), PIE, 0, al, -0.5)
-        for (const [a, y] of [[2.6, 1.4], [8, 1.4], [L / 2, 5]]) { k.bloque(a - 0.62, a + 0.62, y - 0.15, y + 1.5, 0, 0.08, '#d8c5b0'); li.bloque(a - 0.42, a + 0.42, y, y + 1.3, 0.08, 0.1, '#4b5054') }
-      } else for (const [a, puerta] of [[2.4, 0], [6.4, 1], [9.9, 0], [13.2, 1], [17, 0]]) { const w = puerta ? 1.5 : 1, y = puerta ? 0 : 1.4, h = puerta ? 3 : 1.4; k.bloque(a - w / 2 - 0.2, a + w / 2 + 0.2, y - 0.1, y + h + 0.22, 0, 0.08, '#d8c5b0'); li.bloque(a - w / 2, a + w / 2, y, y + h, 0.08, 0.11, puerta ? '#6f7f78' : '#4b5054') }
+        for (const [a, y] of [[2.6, 1.4], [8, 1.4], [L / 2, 5]]) { k.bloque(a - 0.62, a + 0.62, y - 0.15, y + 1.5, 0, 0.08, '#d8c5b0'); li.hueco(a - 0.42, a + 0.42, y, y + 1.3, 0.1, '#6f7f78', Claro.ventana) }
+      } else for (const [a, puerta] of [[2.4, 0], [6.4, 1], [9.9, 0], [13.2, 1], [17, 0]]) { const w = puerta ? 1.5 : 1, y = puerta ? 0 : 1.4, h = puerta ? 3 : 1.4; k.bloque(a - w / 2 - 0.2, a + w / 2 + 0.2, y - 0.1, y + h + 0.22, 0, 0.08, '#d8c5b0'); li.claro(puerta ? Claro.puerta : Claro.ventana, a, y, w, h, 0.11, '#6f7f78') }
     })
     for (const s of [-1, 1]) {
       caras(u.liso, TEJA, null, [[-W - 0.4, s * (D + 0.5), al - 0.25], [W + 0.4, s * (D + 0.5), al - 0.25], [W + 0.4, 0, cu + 0.1], [-W - 0.4, 0, cu + 0.1]])
@@ -380,7 +380,7 @@ function donVasco(t: Taller) {
   for (const az of [205, 295, 25, 160]) {
     const p = polar(C, R + 2.6, az), u = t.lienzo('liso', [polar(p, 2.6, az + 90), polar(p, 2.6, az - 90)])
     for (const [x, w] of [[0, 0.5], [4.7, 0.5]]) u.bloque(x, x + w, b - 2, b + 5.4, -3, 1.4, '#a2584a')
-    u.bloque(-0.2, 5.4, b + 5.4, b + 5.8, -3, 1.6, BL).bloque(0.5, 4.7, b - 1, b + 5.4, -2.4, -2.3, '#3b3230')
+    u.bloque(-0.2, 5.4, b + 5.4, b + 5.8, -3, 1.6, BL).hueco(0.5, 4.7, b - 1, b + 5.4, -2.3, '#3b3230', Claro.paso)
   }
   // Domo de gajos con sus costuras y el anillo de la cima
   const perfil = Array.from({ length: 13 }, (_, i) => { const q = 1 - i / 12; return new THREE.Vector2(Math.max(0.01, q * (R + 0.6)), H + 0.1 + (28 - H) * (1 - q * q) ** 0.9) }), gajo = new THREE.LatheGeometry(perfil, N)
@@ -457,7 +457,7 @@ function starMedica(t: Taller) {
       const c = u.lienzo('liso', l), L = c.largo
       if (l[0][0] > x0 && l[1][0] > x0) return
       c.bloque(-0.01, L + 0.01, -3, 15.8, -0.35, 0, BL)
-      if (L < 1.8) c.bloque(L / 2 - 0.55, L / 2 + 0.55, 3, 4.3, 0, 0.05, '#4b5f60')
+      if (L < 1.8) c.hueco(L / 2 - 0.55, L / 2 + 0.55, 3, 4.3, 0.05, '#8d9a98', Claro.cancel)
     })
     u.losa('liso', contorno, 15.2, '#b9b7b2')
     m.caja(6.5, 0.45, -3, 17.4, x0 - 3, cz + R, BL)
@@ -544,7 +544,7 @@ function colegio(t: Taller) {
   // Muro bajo y jardineras hacia la avenida
   const orilla = pts.slice(2, 32).map((_, i): P3 => { const q = fuera(i + 2, 5.2); return [...q, t.suelo(...q) - 0.5] })
   cinta(t.muro, orilla, nor.slice(2, 32), 0.3, 1.3, '#c4bfb3')
-  for (const i of [9, 16, 23]) palma(m, fuera(i, 3.8)[0], t.suelo(...fuera(i, 3.8)), -fuera(i, 3.8)[1], 3.2)
+  for (const i of [9, 16, 23]) t.palma(...fuera(i, 3.8), 3.2)
 }
 
 // ── Mercado Independencia ─────────────────────────────────────────
@@ -605,7 +605,7 @@ function mercado(t: Taller) {
       c.bloque(0, Q, -3, 8.6, -0.4, 0, CAN).bloque(-0.1, Q + 0.1, 8.6, 8.95, -0.5, 0.12, FILO).bloque(0, Q, -3, 0.7, 0, 0.06, '#8d7a72')
       veces(Math.floor(Q / 6), k => { const a = (k + 0.5) * Q / Math.floor(Q / 6); u.lienzo('vidrio', l).bloque(a - 2, a + 2, 6.4, 7.8, 0, 0.05, '#4c5a60'); c.bloque(a - 2.15, a + 2.15, 6.2, 6.4, 0, 0.14, FILO) })
     })
-    lados(patio, true).forEach(l => { const c = u.lienzo('liso', l); c.bloque(0, c.largo, -1, 8.9, -0.3, 0, '#d9cbbd') })
+    tapia(u, 'liso', patio, -1, 8.9, '#d9cbbd')
     u.losa('liso', ala, 8.3, '#c9c4bb', [patio])
     veces(5, i => m.caja(1.6, 14, 8.3, 9.1, -72 + i * 6.4, -17, '#dfe2e0').caja(1.6, 12, 8.3, 9.1, -72 + i * 6.4, -51, '#dfe2e0'))
     m.caja(12.4, 56, -3, 4.6, -86.2, -33, '#cfae9e').caja(12.7, 56.3, 4.6, 4.85, -86.2, -33, FILO)

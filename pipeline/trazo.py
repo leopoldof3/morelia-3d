@@ -135,6 +135,14 @@ SIN = re.compile(r"Segundo Anillo|Porfirio|Cerrada|1er\. Retorno")
 RODADAS = ("trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street")
 
 
+ANCHO_VIA = {"trunk": 11.6, "primary": 9.6, "secondary": 8, "tertiary": 8.6, "residential": 7, "unclassified": 7, "living_street": 6}
+
+
+def sentido(t):
+    """De un solo sentido y que no sea glorieta."""
+    return t.get("oneway") in ("yes", "-1") and t.get("junction") != "roundabout"
+
+
 def via_de(t):
     return t.get("highway", "").replace("_link", "")
 
@@ -210,4 +218,31 @@ def de_avenidas(osm, xy, fuera=None):
         nodos = {n for e, _ in salen.values() for n in (e["nodes"][0], e["nodes"][-1])}
         salen |= {e["id"]: (e, l) for e, l in zip(vias, ls) if e["id"] not in salen and via_de(e["tags"]) in ("trunk", "primary", "secondary")
                   and not (fuera is not None and fuera.intersects(l)) and nodos & {e["nodes"][0], e["nodes"][-1]}}
-    return salen
+    # El otro sentido de la misma avenida y las laterales que van pegadas: si se quedan como calle de colonia, la banqueta de la avenida les cae encima
+    while True:
+        arbol = shapely.STRtree([l for _, l in salen.values()])
+        mias = list(salen.values())
+        nuevas = {}
+        for e, l in zip(vias, ls):
+            if e["id"] in salen or l.length < 12 or not len(arbol.query(l, predicate="dwithin", distance=26)) or fuera is not None and fuera.intersects(l):
+                continue
+            junto = total = 0
+            for d in np.arange(4, max(l.length - 3, 5), 8):
+                p, u = en(l, min(d, l.length))
+                total += 1
+                for k in arbol.query(Point(p), predicate="dwithin", distance=26):
+                    o, lo = mias[k]
+                    a = lo.project(Point(p))
+                    if not 0.5 < a < lo.length - 0.5:
+                        continue
+                    q, v = en(lo, a)
+                    rumbo, lejos = u[0] * v[0] + u[1] * v[1], math.dist(p, q)
+                    par = rumbo < -0.9 and sentido(e["tags"]) and sentido(o["tags"]) and e["tags"].get("name") and e["tags"].get("name") == o["tags"].get("name") and via_de(e["tags"]) == via_de(o["tags"])
+                    if par or abs(rumbo) > 0.94 and lejos < (ANCHO_VIA[via_de(e["tags"])] + ANCHO_VIA[via_de(o["tags"])]) / 2 + 2:
+                        junto += 1
+                        break
+            if junto > total * 0.5:
+                nuevas[e["id"]] = (e, l)
+        if not nuevas:
+            return salen
+        salen |= nuevas

@@ -1,6 +1,8 @@
 import * as THREE from 'three'
+import { desde, yergue } from '../esculturas'
 import type { Modelo } from '../modelo'
 import { lados, type Lienzo, type Punto } from '../palacios'
+import { Claro } from '../vanos'
 import { boveda, cuerpo, type Clase, type Cuerpo, type Obra, type Taller } from './taller'
 
 /** Instituciones: plaza de toros, escuelas, hospitales, la casa de gobierno y dos fábricas. */
@@ -80,13 +82,13 @@ function pared(l: Lienzo, a0: number, a1: number, y0: number, y1: number, color:
   for (const [a, w, y, h] of vanos) s.holes.push(new THREE.Path([[a - w / 2, y], [a - w / 2, y + h], [a + w / 2, y + h], [a + w / 2, y]].map(q => new THREE.Vector2(q[0], q[1]))))
   l.pon(new THREE.ExtrudeGeometry(s, { depth: grueso, bevelEnabled: false }), color, 0, 0, -grueso)
 }
-/** Muro calado con un solo vidrio corrido detrás de todos sus vanos. */
+/** Muro calado con el vidrio metido en cada vano. */
 function pano(t: Taller, lado: Lado, y0: number, y1: number, color: string, vanos: Vano[], o: { clase?: Clase; vidrio?: string; a0?: number; a1?: number; marco?: string; grueso?: number } = {}) {
   const l = t.lienzo(o.clase ?? 'liso', lado), a0 = o.a0 ?? 0, a1 = o.a1 ?? l.largo, g = o.grueso ?? 0.35
   if (!vanos.length) return l.bloque(a0, a1, y0, y1, -g, 0, color)
   pared(l, a0, a1, y0, y1, color, vanos, g)
-  const x0 = Math.min(...vanos.map(v => v[0] - v[1] / 2)), x1 = Math.max(...vanos.map(v => v[0] + v[1] / 2)), z0 = Math.min(...vanos.map(v => v[2])), z1 = Math.max(...vanos.map(v => v[2] + v[3]))
-  t.lienzo('vidrio', lado).bloque(x0 - 0.05, x1 + 0.05, z0 - 0.05, z1 + 0.05, -g - 0.04, -g * 0.6, o.vidrio ?? '#4c5a62')
+  const v = t.lienzo('vidrio', lado)
+  for (const [a, w, y, h] of vanos) v.pon(new THREE.PlaneGeometry(w + 0.06, h + 0.06), o.vidrio ?? '#4c5a62', a, y + h / 2, -g * 0.6)
   if (o.marco) for (const [a, w, y, h] of vanos) {
     for (const s of [-1, 1]) l.bloque(a + s * (w / 2 + 0.09) - 0.09, a + s * (w / 2 + 0.09) + 0.09, y - 0.18, y + h + 0.18, 0, 0.09, o.marco)
     for (const z of [y - 0.18, y + h]) l.bloque(a - w / 2, a + w / 2, z, z + 0.18, 0, 0.09, o.marco)
@@ -139,10 +141,6 @@ function copa(r: number, h: number, semilla: number, d = 1) {
 /** Árbol de la ciudad con copa de radio r; con color es jacaranda. */
 function arbol(t: Taller, x: number, n: number, h: number, r: number, color?: string) { t.arbol(x, n, h, r / h / 0.37, t.suelo(x, n), !!color) }
 /** Ciprés alto y cerrado. */
-function cipres(t: Taller, x: number, n: number, h: number, r: number) {
-  const b = t.suelo(x, n)
-  for (const [y, k, a] of [[0.38, 1, 0.38], [0.72, 0.62, 0.28]]) t.liso.add(copa(r * k, h * a, x + y, 1), ['#4d6245', '#465a3f'][Math.round(y * 10) % 2], x, b + h * y, -n)
-}
 
 /** Trazos de cada letra sobre una cuadrícula de 4 por 6. */
 const LETRAS: Record<string, number[][]> = {
@@ -384,19 +382,13 @@ function mujer(t: Taller) {
     const G: Punto = [21, 37], g = t.suelo(...w(21, -37)) - t.suelo(3958, -1070)
     m.prisma(4.4, 28, g - 1.5, g + 0.4, G[0], -G[1], '#e0b83c').prisma(4.1, 28, g, g + 0.47, G[0], -G[1], '#8d9a5c')
     m.caja(1.7, 1.7, g, g + 1.5, 21.6, -37.8, GUINDA).caja(1.5, 1.5, g + 1.5, g + 3.1, 21.6, -37.8, NIEVE).caja(1.75, 1.75, g + 3.1, g + 3.3, 21.6, -37.8, '#b98a72').caja(0.05, 1, g + 1.8, g + 2.6, 22.38, -37.8, '#4d4a40')
-    figura(m, 21.6, 37.8, g + 3.3, 1.9)
+    yergue('madre', ...desde(3960, -1100, 156.5, 21.6, -37.8), t.suelo(3958, -1070) + g + 3.3, 180 - 156.5 + 90, 1.45)
     // Arbusto recortado: un cojín de cantos redondos
     const seto = new THREE.BoxGeometry(2, 2, 2, 6, 4, 8), sp = seto.attributes.position
     for (const i of rango(sp.count)) { const v = [sp.getX(i), sp.getY(i), sp.getZ(i)], f = Math.pow(v.reduce((a, c) => a + Math.abs(c) ** 5, 0), -0.2); sp.setXYZ(i, v[0] * f * 1.15, v[1] * f * 0.95, v[2] * f * 2.1) }
     seto.computeVertexNormals()
     m.add(seto, '#66804a', 20.6, g + 2.3, -34.8).prisma(0.18, 6, g + 0.3, g + 1.6, 20.6, -34.8, '#7a6248')
   }, t.suelo(3958, -1070))
-}
-/** Mujer sentada con un niño en brazos, en bronce. */
-function figura(m: Modelo, x: number, n: number, y: number, h: number) {
-  const B = '#4a3c30', bola = (r: number, a: number, b: number, c: number, e: [number, number, number] = [1, 1, 1]) => m.add(new THREE.IcosahedronGeometry(r * h, 1).scale(...e), B, x + a * h, y + b * h, -n + c * h)
-  m.prisma(0.3 * h, 8, y, y + 0.3 * h, x, -n, B, 0.24 * h)
-  bola(0.2, 0, 0.45, 0, [0.85, 1.35, 1]); bola(0.11, 0.02, 0.86, 0); bola(0.11, 0.22, 0.34, 0.1, [2, 0.8, 0.9]); bola(0.11, 0.22, 0.34, -0.1, [2, 0.8, 0.9]); bola(0.13, 0.17, 0.52, 0, [0.9, 1.1, 0.9]); bola(0.07, 0.2, 0.68, 0)
 }
 
 // ── Hospital General de Zona 83 ───────────────────────────────────
@@ -541,6 +533,11 @@ function franjas(t: Taller, linea: Punto[], k: Clase, bandas: [y0: number, y1: n
     if (vidrio) t.lienzo('vidrio', l).bloque(0, m.largo, vidrio[0], vidrio[1], -vidrio[3] - 0.1, -vidrio[3], vidrio[2])
   })
 }
+/** Módulo solar inclinado sobre cuatro patas que bajan a la azotea. */
+function solar(m: Modelo, x: number, y: number, z: number, w: number, d: number, piso: number, color: string, giro: number, caida: number) {
+  m.add(new THREE.BoxGeometry(w, 0.1, d).rotateX(caida), color, x, y, z, giro)
+  for (const u of [-0.42, -0.14, 0.14, 0.42]) for (const v of [-0.35, 0.35]) m.caja(0.07, 0.07, piso, y - v * d * Math.sin(caida), x + u * w * Math.cos(giro) + v * d * Math.sin(giro), z - u * w * Math.sin(giro) + v * d * Math.cos(giro), '#8b9094', giro)
+}
 /** Edificio curvo de aulas: vidrio y cantera al frente, corredores atrás y testeros de concreto más altos que la azotea. */
 function aulas(t: Taller, frente: Punto[], atras: Punto[], b: number, piso = 3.6) {
   const H = b + piso * 3, m = t.muro, VID = '#7f97a3'
@@ -597,7 +594,7 @@ function enes(t: Taller) {
   ;['ESCUELA NACIONAL', 'DE ESTUDIOS SUPERIORES', 'UNIDAD MORELIA'].forEach((r, i) => letrero(tA, r, 5.6 - [1.25, 0, 1.55][i], bA + 10.3 - i * 1.05, 0.62, 0.5, '#e9ebea', [5.8, 8.2, 5.2][i]))
   letrero(tA, 'A', 13.9, bA + 9.6, 1.5, 0.5, '#f4f4f0')
   // Paneles solares sobre A, escaleras y puentes
-  for (const [x, y, g, w] of [[-3219, -5797.6, 8, 7], [-3218, -5802.4, 14, 7], [-3207.5, -5794.7, 3, 9], [-3207, -5799.2, -2, 9], [-3194.5, -5796.2, -14, 8], [-3193.5, -5801, -16, 9], [-3184.5, -5800.4, -30, 7], [-3183.6, -5806.6, -30, 7]]) m.add(new THREE.BoxGeometry(w, 0.1, 3.3).rotateX(0.16), '#26344b', x, bA + 11.6, -y, g * RAD)
+  for (const [x, y, g, w] of [[-3219, -5797.6, 8, 7], [-3218, -5802.4, 14, 7], [-3207.5, -5794.7, 3, 9], [-3207, -5799.2, -2, 9], [-3194.5, -5796.2, -14, 8], [-3193.5, -5801, -16, 9], [-3184.5, -5800.4, -30, 7], [-3183.6, -5806.6, -30, 7]]) solar(m, x, bA + 11.6, -y, w, 3.3, bA + 10.8, '#26344b', g * RAD, 0.16)
   t.muro.prisma(4.2, 24, bA - 4, bA + 14, -3196, 5811.6, COLADO).prisma(3.9, 24, bA + 13.9, bA + 14.05, -3196, 5811.6, '#c5c3bc')
   for (const i of rango(4)) for (const j of rango(3)) { const [x, y] = polar([-3196, -5811.6], 4.2, 170 + j * 22 + (i % 2) * 6); m.caja(0.6, 0.14, bA + 1.6 + i * 3.2 + j * 0.5, bA + 2.9 + i * 3.2 + j * 0.5, x, -y, '#3b4850', Math.PI - (170 + j * 22 + (i % 2) * 6) * RAD) }
   caracol(t, -3153.2, -5838.5, -5826.9, 3.4, bB, 15.6); caracol(t, -3078.6, -5800, -5790, 3.5, bC, 15.6); caracol(t, -3043.4, -5836, -5827.5, 3.4, bD, 15.6)
@@ -665,14 +662,6 @@ function enes(t: Taller) {
 
 // ── Antiguo Hospital Civil ────────────────────────────────────────
 
-/** Hombre de pie con levita, en bronce, viendo a −z. */
-function dePie(m: Modelo, x: number, z: number, y: number, h: number) {
-  const B = '#454641', pieza = (r: number, a: number, b: number, c: number, e: Punto) => m.add(new THREE.SphereGeometry(r * h, 8, 6).scale(1, ...e), B, x + a * h, y + b * h, z + c * h)
-  const barra = (a: P3, b: P3, g: number) => viga(m, [x + a[0] * h, -z + a[1] * h, y + a[2] * h], [x + b[0] * h, -z + b[1] * h, y + b[2] * h], g * h, g * h, B)
-  for (const s of [-1, 1]) { m.prisma(0.05 * h, 7, y, y + 0.42 * h, x + s * 0.06 * h, z - (s > 0 ? 0.03 * h : 0), B, 0.065 * h); m.caja(0.08 * h, 0.16 * h, y, y + 0.05 * h, x + s * 0.06 * h, z - 0.05 * h, B) }
-  m.add(new THREE.LatheGeometry([[0.16, 0.28], [0.12, 0.55], [0.15, 0.76], [0.12, 0.83], [0.045, 0.85], [0.04, 0.9]].map(p => new THREE.Vector2(p[0] * h, p[1] * h)), 10).scale(1, 1, 0.72), B, x, y, z)
-  pieza(0.066, 0, 0.935, 0, [1.25, 1.1]); barra([-0.15, 0, 0.8], [-0.19, 0.02, 0.6], 0.075); barra([-0.19, 0.02, 0.6], [-0.12, 0.14, 0.52], 0.065); barra([0.15, 0, 0.8], [0.2, 0.03, 0.6], 0.075); barra([0.2, 0.03, 0.6], [0.16, 0.2, 0.68], 0.065)
-}
 function civil(t: Taller) {
   const MURO = '#ece9e1', VID = '#4f7f80', CANT = '#b3a296', TECHO = '#8b5044'
   t.aparte(965, -350, 142.5, q => {
@@ -719,7 +708,7 @@ function civil(t: Taller) {
     m.prisma(3.2, 24, -0.5, 0.45, G[0], -G[1], '#a9b07e').prisma(3.4, 24, -0.5, 0.3, G[0], -G[1], '#d9d4c8')
     q.cantera.caja(2.6, 2.6, 0, 1.6, G[0], -G[1], '#d8cdbd').caja(1.9, 1.9, 1.6, 2, G[0], -G[1], '#d8cdbd').caja(1.45, 1.45, 2, 4.9, G[0], -G[1], '#d8cdbd').caja(1.9, 1.9, 4.9, 5.2, G[0], -G[1], '#d8cdbd')
     m.caja(0.7, 0.06, 2.6, 4, G[0], -G[1] - 0.76, '#6b5b4b')
-    dePie(m, G[0], -G[1], 5.2, 2.5)
+    yergue('ocampo', ...desde(965, -350, 142.5, G[0], -G[1]), t.suelo(945, -337) + 5.2, -142.5, 1.45)
     for (const s of [-1, 1]) m.caja(1, 18, 0, 0.9, -9 + s * 10.5, -36, '#5f7747')
     for (const [x, n, h, r] of [[-28, 31, 9, 4], [-26, 41, 10, 4.6], [12, 34, 8, 3.4], [7, 43, 8, 3.4], [-54, 34, 10, 4.6], [-60, 24, 9, 4.2], [-54, -8, 9, 4], [-54, -20, 9, 4.2], [14, -37, 9, 4], [-10, -40, 7, 3], [48, -26, 9, 4]]) arbol(q, x, n, h, r)
   }, t.suelo(945, -337))
@@ -776,7 +765,7 @@ function tecmilenio(t: Taller) {
   cuerpo(t, [[3022.9, -5176], [3017.6, -5184.7], [3039.7, -5194.5], [3049.2, -5172.7], [3055.6, -5152], [3049, -5150], [3036, -5168]], { y0: 198.5, y1: 202, color: CREMA, techo: '#e6dfca', pretil: 0.9 })
   for (const [x, n] of [[3047, -5160], [3050, -5156], [3043, -5172]]) { m.prisma(0.06, 6, 202, 204.4, x, -n, '#8a8a86'); m.add(new THREE.ConeGeometry(1.5, 0.6, 8), '#b9bdb6', x, 204.6, -n) }
   // Cipreses al pie del talud
-  for (const i of rango(6)) { const l = t.lienzo('liso', [SO[i], SO[i + 1]]); for (let a0 = 2.5; a0 < l.largo; a0 += 5.6) { if (i === 2 && a0 > 8 && a0 < 19) continue; const [x, z] = l.en(a0, 9 + (Math.round(a0) % 3)); cipres(t, x, -z, 7 + (Math.round(a0 * 3) % 3), 0.95) } }
+  for (const i of rango(6)) { const l = t.lienzo('liso', [SO[i], SO[i + 1]]); for (let a0 = 2.5; a0 < l.largo; a0 += 5.6) { if (i === 2 && a0 > 8 && a0 < 19) continue; const [x, z] = l.en(a0, 9 + (Math.round(a0) % 3)); t.cipres(x, -z, 7 + (Math.round(a0 * 3) % 3), 0.95) } }
   // Escalinata del acceso
   const es = t.lienzo('liso', ac); for (const i of rango(7)) es.bloque(8, 17, b - 5, b + 0.3 - i * 0.35, 0.2 + i * 1.1, 1.3 + i * 1.1, i % 2 ? '#d9cfb6' : '#cfc4aa')
   // Alberca olímpica
@@ -807,7 +796,7 @@ function unla(t: Taller) {
     for (const l of lados(p)) { const w = t.lienzo('liso', l); w.bloque(0, w.largo, h - 0.2, h + 0.9, -0.15, 0.1, B) }
   }
   luna([-4566.4, -423.6], 6.9, 90, 270)
-  const panel = (x0: number, x1: number, y: number) => { const g = -0.06, L = x1 - x0; m.add(new THREE.BoxGeometry(L, 0.09, 1.9).rotateX(0.2), '#22304a', (x0 + x1) / 2, b + 10.35, -(y - (x0 + x1 + 9132) / 2 * 0.06), g) }
+  const panel = (x0: number, x1: number, y: number) => { const g = -0.06, L = x1 - x0; solar(m, (x0 + x1) / 2, b + 10.35, -(y - (x0 + x1 + 9132) / 2 * 0.06), L, 1.9, b + 9.4, '#22304a', g, 0.2) }
   for (const [x0, x1, y] of [[-4585, -4547, -415.4], [-4585, -4546.6, -418.4], [-4557, -4546.6, -421.6], [-4557.6, -4547.4, -424.8], [-4558, -4548.4, -428], [-4577, -4551, -433.4], [-4575.5, -4554, -436.6], [-4572.5, -4558.5, -439.6]]) panel(x0, x1, y)
   // Anillo exterior: losa roja, borde blanco y parasoles
   const an = arco(C, 26.4, 232, 100, 24)
@@ -927,7 +916,7 @@ function odontologia(t: Taller) {
     const barra = (a0: number, a1: number, y0: number, y1: number) => l.bloque(a0, a1, y0, y1, 0.1, 0.2, '#f7f7f5')
     for (const [a0, a1, n] of [[0.45, 7.75, 4], [8.25, 15.55, 4]]) { for (const i of rango(n + 1)) barra(a0 + (a1 - a0) * i / n - 0.04, a0 + (a1 - a0) * i / n + 0.04, 3.6, 6.2); for (const y of [3.6, 4.45, 5.3, 6.12]) barra(a0, a1, y, y + 0.08) }
     for (const i of rango(5)) barra(0.45 + i * 1.825 - 0.04, 0.45 + i * 1.825 + 0.04, 1.2, 2.9); for (const y of [1.2, 2, 2.82]) barra(0.45, 7.75, y, y + 0.08)
-    l.bloque(0.45, 7.75, 0.6, 1.2, 0, 0.12, MURO).bloque(0.45, 7.75, -1, 0.6, 0, 0.14, AZUL).bloque(10.7, 13.5, 0.05, 2.9, 0, 0.1, '#23211f')
+    l.bloque(0.45, 7.75, 0.6, 1.2, 0, 0.12, MURO).bloque(0.45, 7.75, -1, 0.6, 0, 0.14, AZUL).hueco(10.7, 13.5, 0.05, 2.9, 0.1, '#3c322b', Claro.puerta)
     for (const a of [8.3, 9, 9.7, 10.4, 13.7, 14.4, 15.1]) barra(a - 0.04, a + 0.04, 0.1, 2.9)
     for (const y of [0.9, 1.9]) barra(8.25, 10.6, y, y + 0.08)
     // Remate de cantera con el nombre, escalonado al centro
@@ -1005,7 +994,7 @@ function papelera(t: Taller) {
     for (const i of rango(9)) m.caja(0.4, 2.6, y4 - 3, y4 + 6.6, -124 + i * 19.5, -165.4 - i * 3.25, '#83888b')
     // Vapor: bocanadas que se abren y se van con el viento
     const pluma = ([u, v, y]: P3, r: number, n: number) => { for (const i of rango(n)) { const k = i / n, R = r * (1 + k * 7); m.add(copa(R, R * 0.95, i * 1.7 + u), ['#e6e3de', '#dedbd6', '#ebe8e4'][i % 3], u - k * k * r * 26 + Math.sin(i * 2.1) * R * 0.3, y + r * 0.8 + k ** 1.5 * r * 50, -v + Math.cos(i * 1.7) * R * 0.3) } }
-    pluma(altas[0], 2.6, 14); pluma(altas[1], 2, 11); pluma([45, 188, y5 + 20], 2.1, 12); pluma([-75, -20, y3 + 19], 0.9, 6); pluma([20, -30, y3 + 18.5], 0.9, 6)
+    pluma(altas[0], 2.6, 14); pluma(altas[1], 2, 11); pluma([45, 188, y5 + 20], 2.1, 12); pluma([-75, -20, y3 + 19], 0.9, 12); pluma([20, -30, y3 + 18.5], 0.9, 12)
   }, 0)
 }
 

@@ -1,7 +1,9 @@
 import * as THREE from 'three'
+import { Uso } from '../cristal'
 import { HIERRO, type Modelo } from '../modelo'
 import { lados, type Lienzo, type Punto } from '../palacios'
 import { Talla } from '../talla'
+import { Claro } from '../vanos'
 import { boveda, dosAguas, type Clase, type Obra, type Taller } from './taller'
 
 type Lado = [Punto, Punto]
@@ -20,7 +22,6 @@ const cuatro = (x0: number, x1: number, n0: number, n1: number) => lados(rect(x0
 const cubo = (m: Modelo, x0: number, x1: number, n0: number, n1: number, y0: number, y1: number, color: string) => m.caja(x1 - x0, n1 - n0, y0, y1, (x0 + x1) / 2, -(n0 + n1) / 2, color)
 const figura = (p: number[][]) => new THREE.Shape(p.map(q => new THREE.Vector2(q[0], q[1])))
 const saca = (s: THREE.Shape, d: number, curvas = 10) => new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: curvas })
-const arcoDe = (w: number, h: number) => { const s = new THREE.Shape(), r = w / 2; s.moveTo(-r, 0).lineTo(-r, h - r).absarc(0, h - r, r, Math.PI, 0, true).lineTo(r, 0).closePath(); return s }
 const huecoDe = (x: number, y: number, w: number, h: number) => { const s = new THREE.Path(), r = w / 2; s.moveTo(x - r, y).lineTo(x - r, y + h - r).absarc(x, y + h - r, r, Math.PI, 0, true).lineTo(x + r, y).closePath(); return s }
 const aro = (r0: number, r1: number, a0 = 0, a1 = Math.PI) => { const s = new THREE.Shape(); s.absarc(0, 0, r1, a0, a1, false).absarc(0, 0, r0, a1, a0, true); return s }
 function viga(m: Modelo, a: P3, b: P3, ancho: number, peralte: number, color: string) {
@@ -61,7 +62,9 @@ function pano(t: Taller, l: Lado, o: Pano) {
   for (const w of [...o.vanos].sort((p, q) => p.a[0] - q.a[0])) {
     const h = w.hondo ?? 0.18, [b, c] = w.v ?? [0.9, 2.4], f = Math.max(g, h), i0 = w.desde ?? 0, i1 = w.hasta ?? o.n
     if (w.a[0] > x + 0.01) m.bloque(x, w.a[0], y0, y1, -Math.max(d, f), 0, o.color)
+    t.vidrio.niveles(o.y0, o.piso)
     v.bloque(w.a[0], w.a[1], o.y0 + i0 * o.piso, o.y0 + i1 * o.piso, -h - 0.12, -h, w.vidrio ?? o.vidrio ?? '#5f7884')
+    t.vidrio.niveles()
     for (let i = i0; i <= i1; i++) {
       const y = o.y0 + i * o.piso, lo = i === i0 ? (i0 ? y : y0) : y - o.piso + c, hi = i === i1 ? (i1 === o.n ? y1 : y) : y + b
       if (hi > lo + 0.01) m.bloque(w.a[0], w.a[1], lo, hi, -f, 0, o.color)
@@ -86,9 +89,6 @@ function copa(r: number, h: number, s: number, fina = 1) {
   for (let i = 0; i < p.count; i++) { const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)], f = 1 + 0.16 * Math.sin(x * 5 + y * 4 + s) * Math.cos(z * 5 - y * 3 + s); p.setXYZ(i, x * f, y * f, z * f) }
   g.computeVertexNormals()
   return g.scale(r, h, r)
-}
-function cipres(t: Taller, x: number, n: number, y: number, alto: number) {
-  t.liso.prisma(0.14, 5, y - 0.6, y + alto * 0.2, x, -n, '#6b5646').add(copa(alto * 0.07, alto * 0.47, x + n, 2), hoja('#46603f'), x, y + alto * 0.54, -n)
 }
 function arbol(t: Taller, x: number, n: number, y: number, alto: number) { t.arbol(x, n, alto, 0.9, y) }
 
@@ -150,7 +150,7 @@ function mariaAuxiliadora(t: Taller) {
   l.moldura(A(-2.75), A(2.75), 6.35, 0.2, 0.2, 0, M).moldura(A(-2.75), A(2.75), 7.3, 0.2, 0.2, 0, M)
   veces(8, i => { const a = A(-2.75 + 5.5 * (i + 0.5) / 8); l.pon(new THREE.TorusGeometry(0.33, 0.05, 4, 4), M, a, 6.73, 0.04).pon(new THREE.TorusGeometry(0.15, 0.05, 4, 8), M, a, 6.73, 0.05).bloque(a + 0.32, a + 0.37, 6.35, 7.12, 0, 0.08, M) })
   // Rosetón de doce lóbulos dentro de un círculo mayor
-  l.pon(new THREE.TorusGeometry(1.75, 0.07, 6, 36), M, A(0), 9, 0.02).pon(saca(aro(0.95, 1.2, 0, Math.PI * 1.999), 0.18, 20), M, A(0), 9, 0).pon(new THREE.CircleGeometry(0.96, 28), '#3a302c', A(0), 9, 0.03)
+  l.pon(new THREE.TorusGeometry(1.75, 0.07, 6, 36), M, A(0), 9, 0.02).pon(saca(aro(0.95, 1.2, 0, Math.PI * 1.999), 0.18, 20), M, A(0), 9, 0).claro(Claro.oculo, A(0), 9 - 0.96, 1.92, 1.92, 0.03)
   veces(12, i => { const a = i * Math.PI / 6, r = 0.62; l.pon(new THREE.BoxGeometry(0.36, 0.06, 0.08).rotateZ(a), M, A(Math.cos(a) * 0.52), 9 + Math.sin(a) * 0.52, 0.08).pon(new THREE.TorusGeometry(0.17, 0.035, 4, 8, Math.PI).rotateZ(a + Math.PI / 12 - Math.PI / 2), M, A(Math.cos(a + Math.PI / 12) * (r + 0.09)), 9 + Math.sin(a + Math.PI / 12) * (r + 0.09), 0.08) })
   l.pon(new THREE.CylinderGeometry(0.36, 0.36, 0.14, 16).rotateX(Math.PI / 2), M, A(0), 9, 0.07)
   // Cornisa de arquillos y piñón con follaje, relieve y cruz
@@ -190,12 +190,12 @@ function mariaAuxiliadora(t: Taller) {
     s.pon(new THREE.CylinderGeometry(0.14, 0.36, 0.6, 10), '#4d4a40', a, 8.9, -0.45).bloque(a - 0.5, a + 0.5, 9.25, 9.33, -0.5, -0.4, HIERRO)
   }
   s.bloque(1.05, 3.4, 1.5, 4.9, 0, 0.1, SILLAR)
-  for (const a of [1.72, 2.73]) { s.pon(new THREE.ShapeGeometry(arcoDe(0.82, 2.7), 8), '#3a3533', a, 1.8, 0.12); veces(4, i => s.bloque(a - 0.31 + i * 0.2, a - 0.28 + i * 0.2, 1.8, 4.2, 0.13, 0.16, HIERRO)); for (const h of [2.6, 3.4]) s.bloque(a - 0.4, a + 0.4, h, h + 0.04, 0.13, 0.17, HIERRO) }
+  for (const a of [1.72, 2.73]) { s.claro(Claro.vitralPunto, a, 1.8, 0.82, 2.7, 0.12); veces(4, i => s.bloque(a - 0.31 + i * 0.2, a - 0.28 + i * 0.2, 1.8, 4.2, 0.13, 0.16, HIERRO)); for (const h of [2.6, 3.4]) s.bloque(a - 0.4, a + 0.4, h, h + 0.04, 0.13, 0.17, HIERRO) }
   // Anexo del poniente
   const p = t.lienzo('tosco', [[-8, -0.6], [-W, -0.6]]), r = t.lienzo('cantera', [[-8, -0.6], [-W, -0.6]])
   t.tosco.caja(3.4, 9, -4, 7.3, -6.9, -5.1, PIEDRA)
   p.bloque(0, 0.01, 0, 0.1, 0, 0.01, PIEDRA)
-  r.bloque(0, 2.75, 7.2, 7.45, -0.1, 0.18, GRIS_PIEDRA).bloque(0, 2.75, 5.8, 6, 0, 0.16, GRIS_PIEDRA).bloque(0.65, 2.15, 0, 3, 0, 0.14, SILLAR).bloque(0.85, 1.95, 0, 2.75, 0.14, 0.17, '#5e5348').pon(new THREE.ShapeGeometry(arcoDe(0.9, 1), 8), '#3a3533', 1.4, 3.7, 0.05).pon(saca(aro(0.45, 0.62), 0.1), SILLAR, 1.4, 4.25, 0)
+  r.bloque(0, 2.75, 7.2, 7.45, -0.1, 0.18, GRIS_PIEDRA).bloque(0, 2.75, 5.8, 6, 0, 0.16, GRIS_PIEDRA).bloque(0.65, 2.15, 0, 3, 0, 0.14, SILLAR).claro(Claro.puerta, 1.4, 0, 1.1, 2.75, 0.17).claro(Claro.medioPunto, 1.4, 3.7, 0.9, 1, 0.05).pon(saca(aro(0.45, 0.62), 0.1), SILLAR, 1.4, 4.25, 0)
   // Atrio con bardita de sillares y reja; la calle baja hacia el oriente
   const n = -4.3
   cubo(c, -W, 11.4, n, 0, -4, 0.02, '#bfb0a4')
@@ -226,7 +226,7 @@ function fatima(t: Taller) {
   }
   // Tres puertas
   for (const x of [-4.2, 0, 4.2]) {
-    l.bloque(A(x) - 1.55, A(x) + 1.55, 3.7, 4.1, 0, 0.18, M).bloque(A(x) - 1.2, A(x) + 1.2, 0, 3.7, -0.7, -0.6, '#3d4f49').bloque(A(x) - 0.03, A(x) + 0.03, 0, 3.7, -0.6, -0.56, '#26332f')
+    l.bloque(A(x) - 1.55, A(x) + 1.55, 3.7, 4.1, 0, 0.18, M).claro(Claro.puerta, A(x), 0, 2.4, 3.7, -0.5, '#4a5a52')
     for (const h of [1.2, 2.5]) l.bloque(A(x) - 1.15, A(x) + 1.15, h, h + 0.08, -0.6, -0.56, '#26332f')
   }
   l.bloque(0, 2 * W, -4, 0.5, 0, 0.1, M)
@@ -331,7 +331,7 @@ function clubAltozano(t: Taller) {
     const oval = (rx: number, rz: number) => { const s = new THREE.Shape(); s.absellipse(0, 0, rx, rz, 0, Math.PI * 2); return s }
     c.liso.add(saca(oval(9.6, 5.4), 1.2, 28).rotateX(-Math.PI / 2), '#dccbb6', -2, -1.2, 14.5).add(new THREE.ShapeGeometry(oval(8.5, 4.4), 28).rotateX(-Math.PI / 2), '#2f7fc0', -2, 0.04, 14.5)
     c.liso.add(saca(oval(3.4, 2), 1.2, 18).rotateX(-Math.PI / 2), '#dccbb6', -4.5, -1.16, 8.6).add(new THREE.ShapeGeometry(oval(2.8, 1.5), 18).rotateX(-Math.PI / 2), '#58b3cc', -4.5, 0.08, 8.6)
-    for (const [x, n] of [[-12.6, -2], [-11.8, 1], [12, -1]]) cipres(c, x, n, 0, 8)
+    for (const [x, n] of [[-12.6, -2], [-11.8, 1], [12, -1]]) c.cipres(x, n, 8, 0.6, 0)
   })
   // Césped alrededor de la alberca, en los mismos ejes de la casa club
   const R = Math.SQRT1_2
@@ -341,7 +341,7 @@ function clubAltozano(t: Taller) {
     for (const s of [-1, 1]) { cubo(c.liso, s * 7 - 2.6, s * 7 + 2.6, -13.6, -12.4, -1.5, 0.8, SETO); cubo(c.liso, s * 13.5 - 0.5, s * 13.5 + 0.5, -8, 6, -1.5, 0.75, SETO) }
     cubo(c.liso, -3.4, 3.4, -13.4, -10.5, -1.5, 0.12, '#a9a49a')
   })
-  for (const [x, y, h] of [[3185, -5026, 9], [3189, -5023, 8.5], [3145, -5000, 9], [3150, -5003, 8], [3112, -4990, 8.5], [3190, -4985, 7]]) cipres(t, x, y, t.suelo(x, y), h)
+  for (const [x, y, h] of [[3185, -5026, 9], [3189, -5023, 8.5], [3145, -5000, 9], [3150, -5003, 8], [3112, -4990, 8.5], [3190, -4985, 7]]) t.cipres(x, y, h, h * 0.08)
   for (const [x, y, h] of [[3226, -5036, 8], [3147, -4975, 7], [3188, -4999, 6.5]]) arbol(t, x, y, t.suelo(x, y), h)
 }
 
@@ -393,7 +393,9 @@ function vivalto(t: Taller) {
   })
   // Terraza corrida del primer piso, con lamas por debajo
   f.bloque(-0.3, 48.7, PB - 1.5, PB + 0.2, 2.2, 2.6, B).bloque(-0.3, 48.7, PB - 0.3, PB - 0.05, 0, 2.2, '#c9beae')
+  t.vidrio.solo = true
   g.bloque(20.8, 48.5, PB + 0.2, PB + 0.75, 2.45, 2.5, '#b7cfd0')
+  t.vidrio.solo = false
   veces(40, i => f.bloque(0.6 + i * 1.2, 0.72 + i * 1.2, PB - 1.1, PB - 0.3, 0.1, 2.2, '#a39b8e'))
 }
 function predioVivalto(t: Taller) {
@@ -538,7 +540,7 @@ function jardinVista(t: Taller) {
   placa(t.liso, agua.map(([a, b]) => [a - (a < 871 ? 0.4 : 0), b]), y - 1.5, y + 0.45, '#c3beb4')
   placa(t.liso, agua, y, y + 0.48, '#4fae9c')
   barda(t, 'muro', [[873.4, -2272], [874.4, -2166]], 1.9, '#b6b7b4', 0.3)
-  veces(17, i => cipres(t, 873 + i * 0.055, -2268 + i * 6.1, t.suelo(873, -2268 + i * 6.1), 9.5 + (i * 7 % 5) * 0.9))
+  veces(17, i => t.cipres(873 + i * 0.055, -2268 + i * 6.1, 9.5 + (i * 7 % 5) * 0.9, 0.8))
 }
 
 // ── Torre Bach ────────────────────────────────────────────────────
@@ -630,7 +632,7 @@ function santiaguito(t: Taller) {
   // Frente de sillares: arco entre pilastras chicas, y un par mayor con entablamento
   const f = figura([[0, -2], [2 * W, -2], [2 * W, H + 0.5], [0, H + 0.5]]); f.holes.push(huecoDe(a, 0.5, 1.9, 3.2))
   c.pon(saca(f, 0.7), S, 0, 0, -0.7)
-  c.pon(new THREE.ShapeGeometry(arcoDe(1.9, 3.2), 12), '#4a2a22', a, 0.5, -0.35).bloque(a - 0.03, a + 0.03, 0.5, 3.6, -0.35, -0.3, '#2c1813')
+  c.claro(Claro.porton, a, 0.5, 1.9, 3.2, -0.3, '#5e3528')
   for (const s of [-1, 1]) {
     for (const h of [0.8, 1.6, 2.4]) c.bloque(a + s * 0.5 - 0.33, a + s * 0.5 + 0.33, h, h + 0.6, -0.35, -0.3, '#5c372c')
     c.bloque(a + s * 1.15 - 0.17, a + s * 1.15 + 0.17, 0.5, 2.7, 0, 0.14, M).bloque(a + s * 1.15 - 0.22, a + s * 1.15 + 0.22, 2.55, 2.78, 0, 0.2, M)
@@ -648,7 +650,7 @@ function santiaguito(t: Taller) {
   // Ventanas y contrafuertes
   for (const s of [-1, 1]) {
     const l: Lado = s > 0 ? este : oeste, m = t.lienzo('cantera', l), e = (n: number) => s > 0 ? n : L - n
-    for (const n of [4.6, 9.2]) { m.bloque(e(n) - 0.75, e(n) + 0.75, 2.35, 4.55, 0, 0.1, M).bloque(e(n) - 0.48, e(n) + 0.48, 2.6, 4.3, 0.1, 0.13, '#3a3533'); for (const d of [-0.24, 0, 0.24]) m.bloque(e(n) + d - 0.02, e(n) + d + 0.02, 2.6, 4.3, 0.13, 0.16, '#5d5a55'); for (const h of [3.2, 3.75]) m.bloque(e(n) - 0.48, e(n) + 0.48, h, h + 0.04, 0.13, 0.16, '#5d5a55') }
+    for (const n of [4.6, 9.2]) { m.bloque(e(n) - 0.75, e(n) + 0.75, 2.35, 4.55, 0, 0.1, M).hueco(e(n) - 0.48, e(n) + 0.48, 2.6, 4.3, 0.13, '#5d5a55', Claro.ventana); for (const d of [-0.24, 0, 0.24]) m.bloque(e(n) + d - 0.02, e(n) + d + 0.02, 2.6, 4.3, 0.13, 0.16, '#5d5a55'); for (const h of [3.2, 3.75]) m.bloque(e(n) - 0.48, e(n) + 0.48, h, h + 0.04, 0.13, 0.16, '#5d5a55') }
     for (const n of s > 0 ? [6.35, 12.4, 17.6] : [6.35]) { cubo(t.liso, Math.min(s * W, s * (W + 0.95)), Math.max(s * W, s * (W + 0.95)), n - 0.45, n + 0.45, -2, n > 17 ? 4.4 : 5, ROSA); cubo(t.cantera, Math.min(s * W, s * (W + 1)), Math.max(s * W, s * (W + 1)), n - 0.5, n + 0.5, n > 17 ? 4.4 : 5, n > 17 ? 4.55 : 5.15, M) }
   }
   // Campana entre dos fustes, sobre el contrafuerte del norte
@@ -658,8 +660,8 @@ function santiaguito(t: Taller) {
   const anexo = (x0: number, x1: number, n0: number, n1: number, h: number, k: string) => { cubo(t.liso, x0, x1, n0, n1, -2, h, k); t.losa('liso', rect(x0 + 0.2, x1 - 0.2, n0 + 0.2, n1 - 0.2), h + 0.03, TECHO) }
   anexo(-11.9, -W, 12.1, L, 4.6, ROSA); anexo(-11.2, -6.3, -0.3, 12.1, 3.1, BLANCO)
   const d = t.lienzo('liso', [[-6.3, -0.3], [-6.3, 12.1]])
-  for (const n of [2, 5.6, 9.4]) d.bloque(n - 0.45, n + 0.45, 0, 2.1, 0, 0.05, '#6b5a4c').bloque(n + 0.8, n + 1.9, 1, 2.1, 0, 0.04, '#4b5052')
-  t.lienzo('liso', [[-11.2, -0.3], [-6.3, -0.3]]).bloque(1.4, 3.4, 1, 2.1, 0, 0.05, '#4b5052')
+  for (const n of [2, 5.6, 9.4]) d.bloque(n - 0.45, n + 0.45, 0, 2.1, 0, 0.05, '#6b5a4c').hueco(n + 0.8, n + 1.9, 1, 2.1, 0.04, '#7d8588', Claro.ventana)
+  t.lienzo('liso', [[-11.2, -0.3], [-6.3, -0.3]]).hueco(1.4, 3.4, 1, 2.1, 0.05, '#7d8588', Claro.ventana)
   // Atrio: baldosa, baños al noreste, barda de arcos invertidos y los pilares del acceso
   const E: Punto[] = [[-12.2, 0], [-12.4, -8.9], [14.3, -11.9], [16.7, 18]]
   placa(t.cantera, [...E, [W, 18], [W, 0]], -1.6, 0.1, '#bfae9f')
@@ -849,7 +851,7 @@ function ranas(t: Taller) {
 
 // ── Obras ─────────────────────────────────────────────────────────
 
-const girada = (id: string, x: number, y: number, rumbo: number, haz: (t: Taller) => void, sube = 0): Obra => ({ id, centro: [x, y], haz: t => { t.aparte(x, y, rumbo, haz, t.suelo(x, y) + sube) } })
+const girada = (id: string, x: number, y: number, rumbo: number, haz: (t: Taller) => void, sube = 0, uso = Uso.cuarto): Obra => ({ id, centro: [x, y], uso, haz: t => { t.aparte(x, y, rumbo, haz, t.suelo(x, y) + sube) } })
 export const OBRAS: Obra[] = [
   { id: 'colegio-salesiano', centro: [1275, 432], haz: colegioSalesiano },
   girada('maria-auxiliadora', 1270.3, 412.2, 187.7, mariaAuxiliadora),
@@ -857,22 +859,22 @@ export const OBRAS: Obra[] = [
   girada('torres-altozano-1', 3209.4, -5013.2, 225, t => torreAltozano(t, 16, true), 0.3),
   girada('torres-altozano-2', 3167.6, -4997, 225, t => torreAltozano(t, 12, false), 0.3),
   girada('torres-altozano-3', 3129, -4971, 225, t => torreAltozano(t, 8, false), 0.3),
-  { id: 'torres-altozano-club', centro: [3190, -5030], haz: clubAltozano },
+  { id: 'torres-altozano-club', centro: [3190, -5030], uso: Uso.cuarto, haz: clubAltozano },
   girada('torre-vivalto', 3011, -6155, 210.5, vivalto, 3.2),
   girada('torre-vivalto-predio', 3011, -6155, 210.5, predioVivalto, 3.2),
   girada('torres-krea-1', 1499.5, -3498, 278, krea, 0.4),
   girada('torres-krea-2', 1491.3, -3541, 278, krea, 0.4),
-  { id: 'torres-krea-terraza', centro: [1492, -3568], haz: terrazaKrea },
+  { id: 'torres-krea-terraza', centro: [1492, -3568], uso: Uso.cuarto, haz: terrazaKrea },
   ...BLOQUES_VISTA.map(([x, y, azul], i) => girada(`vista-camelinas-${i + 1}`, x, y, 91, t => vistaCamelinas(t, azul), 0.2)),
   { id: 'vista-camelinas-jardin', centro: [868, -2219], haz: jardinVista },
   girada('torre-bach', 835.3, -2459.2, 9, bach),
   girada('las-tijeras', 3171.3, 464, 120, tijeras, 0.1),
   { id: 'las-tijeras-camellon', centro: [3180, 467], haz: camellonTijeras },
   girada('santiaguito', 317.5, 1449.9, 180, santiaguito, 0.4),
-  girada('edificio-geminis', 1344, -1327, 283, geminis, 0.1),
-  ...DIAMANTE.map((c, i): Obra => ({ id: `torre-diamante-${i + 1}`, centro: [c.reduce((s, p) => s + p[0], 0) / 8, c.reduce((s, p) => s + p[1], 0) / 8], haz: t => torreDiamante(t, c) })),
+  girada('edificio-geminis', 1344, -1327, 283, geminis, 0.1, Uso.oficina),
+  ...DIAMANTE.map((c, i): Obra => ({ id: `torre-diamante-${i + 1}`, centro: [c.reduce((s, p) => s + p[0], 0) / 8, c.reduce((s, p) => s + p[1], 0) / 8], uso: Uso.cuarto, haz: t => torreDiamante(t, c) })),
   { id: 'torres-diamante-jardin', centro: [350, -1495], haz: jardinDiamante },
-  girada('torre-carlos-chavez', 426, -2702, 150, carlosChavez, 2.6),
+  girada('torre-carlos-chavez', 426, -2702, 150, carlosChavez, 2.6, Uso.oficina),
   girada('torre-ai', 1927.6, -1054.5, 101.2, torreAi, 0.1),
   girada('fuente-ranas', 1408, -674, 180, ranas, 0.22),
 ]

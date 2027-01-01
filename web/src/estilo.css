@@ -78,7 +78,27 @@ input[type=range]::-moz-range-thumb { width: 15px; height: 15px; border-radius: 
 #botones #salir { margin-left: auto; padding: 0 10px }
 .en-recorrido :is(#barra, #lugares, #rutas, #ficha) { display: none }
 .etiqueta[data-n]::before { content: attr(data-n); display: inline-block; min-width: 19px; margin: 0 6px 0 -4px; padding: 0 4px; text-align: center; border-radius: 10px; background: #c9481f; color: #fff }
-@media (hover: hover) { #lista button:hover, #tipos button:hover, #barra button:hover, #mandos button:hover, #reloj button:hover, #rutas button:hover, #botones button:hover { background-image: linear-gradient(var(--linea), var(--linea)) } }
+#barra button:disabled { opacity: .45; cursor: default }
+#calle { pointer-events: auto; padding: 10px 14px; background: var(--papel); border-radius: 10px }
+#calle p { margin: 0; display: flex; justify-content: space-between; gap: 16px; align-items: baseline }
+#calle strong { font: 600 19px/1.2 'Iowan Old Style', Palatino, Georgia, serif }
+#va { font-weight: 700; font-variant-numeric: tabular-nums }
+#calle #teclas { display: block; margin: 4px 0 6px; font-size: 13px }
+kbd { padding: 1px 5px; font: 600 12px/1.3 inherit; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--linea) }
+#calle div { display: flex; flex-wrap: wrap; gap: 4px }
+#calle button { min-height: 40px; padding: 0 12px; font-weight: 600; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--linea) }
+#calle [aria-pressed=true] { background: var(--cantera); color: var(--papel) }
+[data-modo=pie] .de-auto, [data-modo=auto] .de-pie { display: none }
+#aviso { position: fixed; z-index: 3; left: 50%; bottom: 130px; transform: translateX(-50%); padding: 10px 16px; background: var(--papel); border-radius: 10px; font-weight: 600; white-space: nowrap }
+#palanca { display: none; position: fixed; z-index: 2; left: 18px; bottom: 150px; width: 124px; height: 124px; border-radius: 50%; background: color-mix(in srgb, var(--papel) 55%, transparent); touch-action: none }
+#palanca i { position: absolute; inset: 35px; border-radius: 50%; background: var(--cantera); pointer-events: none }
+.andando-calle.tactil #palanca { display: block }
+#calle #dedos { display: block; margin: 2px 0 0; font-size: 12.5px }
+.tactil #calle #teclas, body:not(.tactil) #calle #dedos { display: none }
+.andando-calle :is(#barra, #lugares, #rutas, #creditos, #buscador, #mandos > :not(#vida)) { display: none }
+.andando-calle .etiqueta { pointer-events: none }
+.limpio #palanca { display: none !important }
+@media (hover: hover) { #calle button:hover, #lista button:hover, #tipos button:hover, #barra button:hover, #mandos button:hover, #reloj button:hover, #rutas button:hover, #botones button:hover { background-image: linear-gradient(var(--linea), var(--linea)) } }
 #creditos { pointer-events: auto; max-width: 100%; padding: 3px 8px; font-size: 12px; background: var(--papel); border-radius: 6px }
 #creditos summary { cursor: pointer }
 #creditos p { max-width: 70ch; margin: 6px 0 }
@@ -101,6 +121,12 @@ input[type=range]::-moz-range-thumb { width: 15px; height: 15px; border-radius: 
   #mandos button { width: 44px; height: 44px }
   #panel { left: 10px; right: 10px; bottom: 10px; gap: 6px }
   .con-panel #mandos { display: none }
+  /* Cuatro botones en una fila: el dibujo arriba y el texto abajo */
+  #barra { width: 100% }
+  #barra button { flex: 1; flex-direction: column; gap: 2px; padding: 5px 4px; font-size: 13px }
+  #calle { width: 100%; padding: 8px 10px }
+  #calle div { flex-wrap: nowrap; margin-top: 6px }
+  #calle button { flex: auto; padding: 0 6px; font-size: 13px }
   #rutas { width: 100% }
   #lista { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); max-height: 34vh }
   #tipos button { padding: 0 10px; font-size: 13px }

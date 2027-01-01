@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { CANTERA, CLARA, OSCURA } from '../modelo'
+import { yergue } from '../esculturas'
 import type { Punto } from '../palacios'
 import type { Obra, Taller } from './taller'
 
@@ -43,7 +44,7 @@ function plaza(t: Taller) {
 
 /** Monumento a Melchor Ocampo: losa vertical de mármol blanco con la estatua al norte y el texto labrado al sur, dentro de una pileta con surtidores. */
 function ocampo(t: Taller) {
-  const [x, y] = [64.3, -40.2], [a, f] = [6.4, 4.2], MARMOL = '#f6f4ee', AGUA = '#40585a', BRONCE = '#46443a'
+  const [x, y] = [64.3, -40.2], [a, f] = [6.4, 4.2], MARMOL = '#f6f4ee', AGUA = '#40585a'
   const s = Math.max(...[-a, a].flatMap(u => [-f, f].map(v => t.suelo(x + u, y + v))))
   for (const l of [-1, 1]) {
     t.cantera.caja(a * 2 + 0.5, 0.5, s - 1, s + 0.5, x, -(y + l * f), CANTERA)
@@ -59,14 +60,9 @@ function ocampo(t: Taller) {
       u += w + 0.09
     }
   }
-  const n = y + 0.62, m = t.muro, z = s + 2.15
+  const n = y + 0.62, z = s + 2.15
   t.liso.caja(2.1, 0.75, s, s + 1.95, x, -n, '#2f3533').caja(1.75, 0.8, s + 1.95, z, x, -n, '#b99a63')
-  for (const l of [-1, 1]) {
-    m.add(new THREE.CylinderGeometry(0.15, 0.12, 1.15, 8), BRONCE, x + l * 0.17, z + 0.58, -n)
-    m.add(new THREE.CylinderGeometry(0.09, 0.08, 0.95, 7).rotateZ(l * 0.16), BRONCE, x + l * 0.46, z + 1.62, -n)
-  }
-  m.add(new THREE.CylinderGeometry(0.33, 0.27, 1.1, 10), BRONCE, x, z + 1.66, -n).add(new THREE.CylinderGeometry(0.3, 0.38, 0.95, 10, 1, true, Math.PI / 2, Math.PI), BRONCE, x, z + 0.85, -n, Math.PI / 2)
-  m.add(new THREE.SphereGeometry(0.21, 10, 8).scale(0.88, 1.12, 1), BRONCE, x, z + 2.52, -n).add(new THREE.CylinderGeometry(0.1, 0.13, 0.25, 8), BRONCE, x, z + 2.27, -n).caja(0.34, 0.12, z + 0.85, z + 1.1, x - 0.5, -(n + 0.16), BRONCE)
+  yergue('ocampo', x, n, z, 180, 1.5)
   // Cada surtidor: un chorro fino que se abre en gotas
   for (let k = 0; k < 9; k++) for (const l of [-1, 1]) {
     const cx = x - a + 1.2 + k * (a - 1.2) / 4, cz = -(y + l * (f - 1)), h = 1.5 + (k * 5 % 4) * 0.18

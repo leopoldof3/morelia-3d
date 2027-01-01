@@ -1,7 +1,9 @@
 import * as THREE from 'three'
+import { Uso } from '../cristal'
 import { azar } from '../datos'
 import type { Modelo } from '../modelo'
 import { lados, type Punto } from '../palacios'
+import { Claro } from '../vanos'
 import { cuerpo, dosAguas, type Obra, type Taller } from './taller'
 
 type P3 = [x: number, norte: number, alto: number]
@@ -43,10 +45,12 @@ type Cortina = { y0: number; piso: number; pisos: number; vidrio: string; /** an
 /** Muro cortina: un paño de vidrio con su antepecho de otro tono y el canto de la losa en cada piso. */
 function cortina(t: Taller, lado: Lado, c: Cortina) {
   const v = t.lienzo('vidrio', lado), m = t.lienzo('muro', lado), a0 = c.a0 ?? 0, a1 = c.a1 ?? v.largo, h = c.alto ?? 1.1, H = c.y0 + c.piso * c.pisos
+  t.vidrio.niveles(c.y0, c.piso)
   v.bloque(a0, a1, c.y0, H, -0.4, 0, c.vidrio)
+  t.vidrio.niveles()
   for (let i = 0; i <= c.pisos; i++) {
     const y = c.y0 + i * c.piso
-    if (i < c.pisos) v.bloque(a0, a1, y, y + h, 0, 0.05, c.banda)
+    if (i < c.pisos) { t.vidrio.solo = true; v.bloque(a0, a1, y, y + h, 0, 0.05, c.banda); t.vidrio.solo = false }
     if (c.canto) m.bloque(a0 - 0.03, a1 + 0.03, y - 0.14, y + 0.14, 0, c.vuelo ?? 0.14, c.canto)
   }
   return H
@@ -59,19 +63,8 @@ function copa(r: number, h: number, semilla: number, fina = 1) {
   g.computeVertexNormals()
   return g.scale(r, h, r)
 }
-/** Pino de ramas abiertas, por pisos cada vez más chicos. */
-function pino(t: Taller, x: number, n: number, y: number, alto: number) {
-  const K = ['#75905a', '#688350', '#829c64'], s = x * 3.7 + n
-  t.liso.prisma(0.2, 6, y - 0.5, y + alto * 0.94, x, -n, '#7a6552', 0.05)
-  for (let i = 0; i < 30; i++) {
-    const u = i / 29, r = alto * (0.24 - 0.2 * u) * (0.8 + 0.35 * Math.sin(i * 5.3 + s)), a = i * 2.4 + s
-    t.liso.add(copa(r * 0.62, alto * (0.042 - 0.012 * u), s + i, 0), K[i % 3], x + Math.cos(a) * r * 0.62, y + alto * (0.22 + 0.76 * u), -n + Math.sin(a) * r * 0.62)
-  }
-}
-/** Ciprés delgado. */
-function cipres(t: Taller, x: number, n: number, y: number, alto: number) {
-  t.liso.prisma(0.14, 5, y - 0.5, y + alto * 0.2, x, -n, '#6b5646').add(copa(alto * 0.11, alto * 0.47, x), '#4a6342', x, y + alto * 0.54, -n)
-}
+/** Pino de ramas abiertas. */
+function pino(t: Taller, x: number, n: number, y: number, alto: number) { t.cipres(x, n, alto, alto * 0.2, y) }
 /** Encino o fresno de copa redonda. */
 function encino(t: Taller, x: number, n: number, y: number, alto: number) { t.arbol(x, n, alto, 1, y) }
 
@@ -189,7 +182,9 @@ function victoria(t: Taller) {
   const quiebre: Punto = [W, n9], punta: Punto = [0, F]
   t.losa('muro', [surO, surE, quiebre, punta, norO], Y + 0.02, '#b9b8b2')
   const baran = t.lienzo('vidrio', [surO, surE])
+  t.vidrio.solo = true
   baran.bloque(4.4, W * 2, H - 1.2, H + 0.5, -0.3, -0.2, '#bcd3d0')
+  t.vidrio.solo = false
   t.muro.caja(7.6, 8.6, Y, Y + 1.1, -1.7, -7, '#b5202c').caja(5.8, 6.8, Y + 1.1, Y + 1.16, -1.7, -7, '#7c1a26')
   t.muro.caja(4.6, 15, Y + 2.7, Y + 3.1, 5.5, -9, '#ecebe6').caja(0.25, 14.6, Y, Y + 2.7, 3.4, -9, '#d9d8d3').caja(10.6, 15, Y, Y + 3.3, 1.6, -26, '#d7d6d0')
   t.vidrio.caja(10, 14.4, Y + 3.3, Y + 3.5, 1.6, -26, '#27313c').caja(8, 5, Y + 1.4, Y + 1.7, 2.4, -38, '#3c5478')
@@ -224,7 +219,7 @@ function santoNino(t: Taller) {
   t.tosco.caja(12.6, 0.3, y + 3.5, y + 12, -0.7, -0.5, RUST)
   c.caja(12, 3.9, y + 3.12, y + 3.38, -0.6, -2.6, '#a89584').caja(12, 0.3, y, y + 3.1, -0.6, -4.7, '#8d786a')
   for (const x of [-2.9, 1.1]) c.caja(0.7, 0.7, y - 1, y + 3.1, x, -0.3, '#ddd0c6')
-  for (const x of [-4.7, -0.9, 3.2]) c.caja(2.6, 0.12, y, y + 2.7, x, -4.45, '#4a3126')
+  for (const x of [-4.7, -0.9, 3.2]) c.vano(2.6, 2.7, x, y, -4.46, 0, false, Claro.puerta, '#6b4836')
   for (const [x, h] of ejes) for (let i = 0; i < 9; i++) {
     const q = y + 4.2 + i * 0.78
     if (q > y + h - 1) break
@@ -268,14 +263,14 @@ function santoNino(t: Taller) {
   }
   // Sacristía baja al poniente
   cuerpo(t, caja(-22.6, X0, 5.5, 27), { y0: 0, y1: 5.2, color: '#ded6cc', techo: '#b9b2a8' })
-  for (const [x, z, k] of [[-14.6, 6.6, 9.5], [-13.2, 3.8, 11], [27.4, -6, 8.6], [29.2, -5, 9.4]]) cipres(t, x, -z, 0, k)
+  for (const [x, z, k] of [[-14.6, 6.6, 9.5], [-13.2, 3.8, 11], [27.4, -6, 8.6], [29.2, -5, 9.4]]) t.cipres(x, -z, k, k * 0.11, 0)
   // Casa parroquial blanca, retirada detrás de la torre
   const casa = caja(7.6, 20.5, 17, 25.5)
   cuerpo(t, casa, { y0: 0, y1: 5.4, color: '#efeeea', techo: '#c9c4ba', pretil: 0.5 })
   cuerpo(t, caja(15.6, 20.4, 17.2, 25.3), { y0: 5.4, y1: 7.6, color: '#efeeea', techo: '#c9c4ba', pretil: 0.4 })
   const cf = t.lienzo('liso', [casa[0], casa[1]]), cv = t.lienzo('vidrio', [casa[0], casa[1]])
   for (const a of [5.6, 10.4]) { cf.bloque(a - 0.85, a + 0.85, 1.1, 2.9, 0, 0.08, '#d8d4cb'); cv.bloque(a - 0.7, a + 0.7, 1.25, 2.75, 0, 0.12, '#46535a') }
-  cf.bloque(7.5, 8.5, -0.5, 2.4, 0, 0.1, '#5a4233')
+  cf.hueco(7.5, 8.5, -0.5, 2.4, 0.1, '#5a4233', Claro.puerta)
   // Jardineras con arbustos a los lados de la escalinata
   for (const [x, r, k] of [[-11.8, 0.8, 0], [-10.6, 1, 1], [1.2, 0.9, 1], [2.6, 0.75, 0], [4, 0.95, 2], [5.6, 0.7, 0]]) t.liso.add(copa(r, r * 0.9, x), ['#55703f', '#64804a', '#8c4a40'][k], x, 1, 8.1)
 }
@@ -595,7 +590,7 @@ function poderJudicial(t: Taller) {
     // Tres cintas corridas que no llegan a las esquinas
     for (const h of [6.3, 10.3, 14.3]) { v.bloque(L * 0.1, L * 0.9, y + h, y + h + 1.5, 0, 0.06, '#2b3140'); m.bloque(L * 0.1 - 0.2, L * 0.9 + 0.2, y + h - 0.25, y + h, 0, 0.3, '#e6e7ea').bloque(L * 0.1 - 0.2, L * 0.9 + 0.2, y + h + 1.5, y + h + 1.75, 0, 0.3, '#e6e7ea') }
     if (l[0][1] > -1640 && l[1][1] > -1640) {
-      m.bloque(L * 0.375, L * 0.625, y - 1, y + 4.6, 0, 0.1, '#23262f').bloque(L * 0.36, L * 0.64, y + 4.6, y + 5.1, 0, 2.6, '#c3c6cc')
+      m.hueco(L * 0.375, L * 0.625, y, y + 4.6, 0.1, '#23262f', Claro.aparador).bloque(L * 0.36, L * 0.64, y + 4.6, y + 5.1, 0, 2.6, '#c3c6cc')
       for (const s of [0.375, 0.46, 0.54, 0.625]) m.bloque(L * s - 0.35, L * s + 0.35, y - 1, y + 4.6, 1.7, 2.4, MURO)
     } else v.bloque(L * 0.2, L * 0.8, y + 1, y + 2.6, 0, 0.06, '#2b3140')
   }
@@ -632,8 +627,8 @@ export const OBRAS: Obra[] = [
   } },
   { id: 'hospital-victoria', centro: [3461, -716], haz: t => t.aparte(3461, -743, 177.8, victoria, t.suelo(3461, -743)) },
   { id: 'santo-nino-salud', centro: [3218, -690], haz: t => t.aparte(3218.1, -706.2, 186.4, santoNino, t.suelo(3218, -709)) },
-  { id: 'torre-vista-hermosa', centro: [5463, -1036], haz: t => { t.aparte(5468.9, -1034.8, 81.1, vistaHermosa, t.base([[5452, -1020], [5471, -1052]])); cocherasVista(t); glorietaVista(t) } },
-  { id: 'fiesta-inn-altozano', centro: [3005, -3050], haz: t => t.aparte(3000.5, -3041.5, 330.6, fiestaInn) },
+  { id: 'torre-vista-hermosa', centro: [5463, -1036], uso: Uso.cuarto, haz: t => { t.aparte(5468.9, -1034.8, 81.1, vistaHermosa, t.base([[5452, -1020], [5471, -1052]])); cocherasVista(t); glorietaVista(t) } },
+  { id: 'fiesta-inn-altozano', centro: [3005, -3050], uso: Uso.cuarto, haz: t => t.aparte(3000.5, -3041.5, 330.6, fiestaInn) },
   { id: 'hospital-angeles', centro: [2790, -3850], haz: t => { t.aparte(2823.1, -3861.7, 133, hospitalBarra, t.suelo(2823, -3862)); hospitalBajo(t) } },
   { id: 'centro-capital-2', centro: [7798, 49], haz: t => {
     const y = t.suelo(7801, 38)
@@ -644,7 +639,7 @@ export const OBRAS: Obra[] = [
     const y = t.suelo(7862, 80)
     t.aparte(7859.7, 88, 154, q => { capital(q, { quiebre: [-1, 6], esquinas: 9.2, pisos: 10, bandas: [2], lazo: { piso: 5, en: 0.33, derecha: false }, remateDerecha: false }); losasAutos(q, caja(-28, 4, 13, 36), 4, 10.5) }, y)
   } },
-  { id: 'torres-altozano', centro: [3222, -2925], haz: t => {
+  { id: 'torres-altozano', centro: [3222, -2925], uso: Uso.cuarto, haz: t => {
     altozano(t, [[3180, -2934.7], [3184.1, -2936.4], [3199.2, -2926.5], [3211.8, -2939.5], [3215.9, -2938.9], [3212.8, -2906.7], [3201.8, -2909.3], [3191.5, -2904.4]])
     altozano(t, [[3227.2, -2941.8], [3230.9, -2944.2], [3247.6, -2937.1], [3257.7, -2952.2], [3261.7, -2952.3], [3264.6, -2920.2], [3253.3, -2920.7], [3244.1, -2914.1]])
   } },

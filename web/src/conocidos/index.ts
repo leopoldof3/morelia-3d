@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { altura, azar, type Malla } from '../datos'
-import type { Fino } from '../modelo'
-import { formaArbol } from '../materiales'
-import { CLASES, Taller, type Clase, type Obra } from './taller'
+import { alPie, type Fino } from '../modelo'
+import { arboleda, follaje } from '../arboles'
+import { CLASES, Taller, type Clase, type Obra, type Planta } from './taller'
 
 /** Cada archivo de zona exporta una lista `OBRAS`. */
 const ZONAS = import.meta.glob<{ OBRAS: Obra[] }>('./zona-*.ts', { eager: true })
@@ -19,10 +19,8 @@ export class Conocidos {
   private vista = [0, 0, 0]
   private formas = new Map<string, THREE.Mesh>()
   private alcance: number
-  private copa: THREE.BufferGeometry
   constructor(private relieve: Malla, private materiales: Record<Clase, THREE.Material>, private finos: Fino[], private movil: boolean, private hoja: THREE.Material) {
     // En la pantalla de un celular el detalle fino se pierde antes, y su sombra no se nota
-    this.copa = formaArbol(movil)
     this.alcance = movil ? 380 : 650
     if (movil) for (const f of finos) f.m.castShadow = false
   }
@@ -38,9 +36,11 @@ export class Conocidos {
     }
     if (!e) return false
     const conFina = menor < this.alcance, t = new Taller((x, y) => altura(this.relieve, x, y)), fina = new THREE.Group()
+    if (e.obra.uso !== undefined) t.vidrio.uso = e.obra.uso
     try { e.obra.haz(t) } catch (error) { console.error('No se pudo armar', e.obra.id, error) }
     for (const k of CLASES) {
       const [g, f] = t[k].capas(this.materiales[k], 0, 0, 0, e.lista ? 'fina' : conFina ? 'las dos' : 'gruesa')
+      for (const m of [g, f]) if (m && (k === 'cantera' || k === 'tosco')) alPie(m, t.suelo)
       if (g) this.junta(k, e, g)
       if (f) { f.castShadow = !this.movil; fina.add(f) }
     }
@@ -49,17 +49,11 @@ export class Conocidos {
     if (conFina) this.grupo.add(e.fina = fina)
     return true
   }
-  private siembra(arboles: number[][]) {
-    const n = arboles.length, m = new THREE.InstancedMesh(this.copa, this.hoja, n), o = new THREE.Object3D(), c = new THREE.Color()
-    arboles.forEach(([x, y, z, h, ancho, lila], i) => {
-      const r = azar(Math.round(Math.abs(x * 13 + z * 7)) + 1), w = () => h * ancho * (0.9 + r() * 0.2)
-      o.position.set(x, y, z); o.rotation.y = r() * 6.3; o.scale.set(w(), h, w()); o.updateMatrix()
-      m.setMatrixAt(i, o.matrix)
-      m.setColorAt(i, lila ? c.set('#9a86c4') : c.setHSL(0.205 + r() * 0.1, 0.28 + r() * 0.17, 0.18 + r() * 0.125))
-    })
-    m.castShadow = m.receiveShadow = true
-    m.computeBoundingSphere()
-    this.grupo.add(m)
+  private siembra(arboles: Planta[]) {
+    this.grupo.add(arboleda(this.hoja, arboles.map(({ x, y, z, alto, ancho, lila, especie }) => {
+      const r = azar(Math.round(Math.abs(x * 13 + z * 7)) + 1)
+      return { x, y, z, alto, ancho: ancho * (0.9 + r() * 0.2), color: follaje(r, lila), especie }
+    })))
   }
   /** Las formas grandes van en una sola malla por material y cuadro de 1 km: desde lejos son pocas llamadas de dibujo. */
   private junta(k: Clase, e: Estado, m: THREE.Mesh) {

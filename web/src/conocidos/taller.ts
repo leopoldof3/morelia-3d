@@ -1,21 +1,39 @@
 import * as THREE from 'three'
-import { CANTERA, CLARA, cupulaMayor, HUECO, Modelo, torre } from '../modelo'
+import { CANTERA, CLARA, cupulaMayor, Modelo, torre } from '../modelo'
+import { Cristales, Uso } from '../cristal'
+import { Claro } from '../vanos'
+import type { Especie } from '../arboles'
 import { azotea, lados, Lienzo, type Punto, type Suelo } from '../palacios'
 
 /** Materiales del taller. cantera: sillares; tosco: mampostería; liso: aplanado pintado; muro: concreto y paneles; vidrio: cancelería. */
 export type Clase = 'cantera' | 'tosco' | 'liso' | 'muro' | 'vidrio'
 export const CLASES: Clase[] = ['cantera', 'tosco', 'liso', 'muro', 'vidrio']
 /** Un edificio con modelo propio. `centro` en metros de la ciudad: decide el orden de armado y cuándo se ve el detalle fino. */
-export type Obra = { id: string; centro: Punto; haz: (t: Taller) => void }
+export type Obra = { id: string; centro: Punto; haz: (t: Taller) => void; /** qué se ve detrás de sus vidrios; sin dato, oficinas */ uso?: Uso }
 
+export type Planta = { x: number; y: number; z: number; alto: number; ancho: number; lila: boolean; especie?: Especie }
+/** Muros pintados o de panel. Sus puertas, ventanas y faroles los dibuja el material de cantera, que es el que sabe de eso. */
+class Pintado extends Modelo {
+  constructor(private cantera: Modelo) { super() }
+  override add(g: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0, giro = 0): this {
+    if (!g.userData.vano && !g.userData.luz) return super.add(g, color, x, y, z, giro)
+    this.cantera.add(g, color, x, y, z, giro)
+    return this
+  }
+}
 /** Donde se arma un edificio: un modelo por material. Las alturas son absolutas; `t.suelo(x, norte)` da la del terreno. */
 export class Taller {
-  cantera = new Modelo(); tosco = new Modelo(); liso = new Modelo(); muro = new Modelo(); vidrio = new Modelo()
-  /** Árboles con el follaje de la ciudad: x, altura del pie, z hacia el sur, alto, proporción del ancho y si es jacaranda. */
-  readonly arboles: number[][] = []
-  constructor(readonly suelo: Suelo) {}
+  cantera = new Modelo(); tosco = new Modelo(); liso = new Pintado(this.cantera); muro = new Pintado(this.cantera); vidrio: Cristales
+  /** Árboles con el follaje de la ciudad, con z hacia el sur. */
+  readonly arboles: Planta[] = []
+  constructor(readonly suelo: Suelo) { this.vidrio = new Cristales(suelo) }
   /** Un árbol como los de la ciudad. `ancho` 1 es la copa normal. */
-  arbol(x: number, norte: number, alto: number, ancho = 1, y = this.suelo(x, norte), jacaranda = false) { this.arboles.push([x, y - 0.1, -norte, alto, ancho, +jacaranda]); return this }
+  arbol(x: number, norte: number, alto: number, ancho = 1, y = this.suelo(x, norte), jacaranda = false, especie?: Especie) { this.arboles.push({ x, y: y - 0.1, z: -norte, alto, ancho, lila: jacaranda, especie }); return this }
+  /** Ciprés o pino cerrado, con su radio en metros. */
+  cipres(x: number, norte: number, alto: number, radio = alto * 0.12, y = this.suelo(x, norte)) { return this.arbol(x, norte, alto, radio / alto / 0.14, y, false, 'cipres') }
+  /** Ficus o laurel recortado en bloque. */
+  podado(x: number, norte: number, alto: number, radio: number, y = this.suelo(x, norte)) { return this.arbol(x, norte, alto, radio / alto / 0.45, y, false, 'podado') }
+  palma(x: number, norte: number, alto: number, y = this.suelo(x, norte)) { return this.arbol(x, norte, alto * 1.25, Math.min(1, 6 / alto), y, false, 'palma') }
   /** Un muro visto de frente, de p a q con el exterior a la derecha del recorrido (ver `lados`). */
   lienzo(k: Clase, [p, q]: [Punto, Punto], alto = 0) { return new Lienzo(this[k], p, q, alto) }
   losa(k: Clase, contorno: Punto[], y: number, color: string, patios: Punto[][] = []) { azotea(this[k], contorno, patios, y, color); return this }
@@ -24,10 +42,11 @@ export class Taller {
   /** Arma en ejes propios y lo coloca girado: dentro, el frente mira a +z (norte = −z) y el suelo está en y = 0. `rumbo` es hacia dónde mira el frente, en grados desde el norte. */
   aparte(x: number, norte: number, rumbo: number, haz: (t: Taller) => void, y = this.suelo(x, norte)) {
     const t = new Taller(() => 0), giro = Math.PI - rumbo * Math.PI / 180
+    t.vidrio.uso = this.vidrio.uso
     haz(t)
     for (const k of CLASES) for (const g of t[k].piezas) this[k].piezas.push(g.rotateY(giro).translate(x, y, -norte))
     const c = Math.cos(giro), s = Math.sin(giro)
-    for (const [a, b, d, ...resto] of t.arboles) this.arboles.push([x + a * c + d * s, y + b, d * c - a * s - norte, ...resto])
+    for (const p of t.arboles) this.arboles.push({ ...p, x: x + p.x * c + p.z * s, y: y + p.y, z: p.z * c - p.x * s - norte })
     return this
   }
 }
@@ -67,15 +86,32 @@ export function fachada(t: Taller, lado: [Punto, Punto], f: Fachada) {
 /** Un vano sobre un lado, con y en el piso de su nivel. */
 export function vanoDe(t: Taller, lado: [Punto, Punto], a: number, y: number, v: Vano, marco = CLARA) {
   const c = t.lienzo('cantera', lado), y0 = y + (v.desde ?? 0), y1 = y0 + v.alto
-  if (v.forma === 'arco') { const [x, z] = c.en(a, 0.02); t.cantera.vano(v.ancho, v.alto, x, y0, z, c.giro) }
+  if (v.forma === 'arco') { const [x, z] = c.en(a, 0.02); t.cantera.vano(v.ancho, v.alto, x, y0, z, c.giro, true, Claro.medioPunto, v.hoja) }
   else if (v.forma === 'local') {
+    const uso = t.vidrio.uso
+    t.vidrio.uso = Uso.tienda
     t.lienzo('vidrio', lado).bloque(a - v.ancho / 2, a + v.ancho / 2, y0, y1, -0.1, 0.04, '#4f6772')
+    t.vidrio.uso = uso
     c.bloque(a - v.ancho / 2 - 0.15, a + v.ancho / 2 + 0.15, y1, y1 + 0.3, 0, 0.14, marco)
   } else c.vano(a, v.ancho, y0, y1, { marco, ceja: v.ceja, reja: v.reja, hoja: v.hoja, puerta: v.forma === 'puerta' })
   if (v.balcon) c.balcon(a, v.ancho + 1, y0)
 }
 
 export type Cuerpo = { y0: number; y1: number; color: string; clase?: Clase; patios?: Punto[][]; techo?: string; pretil?: number; corona?: string }
+/** Zócalo cortado en las puertas (centro y ancho de cada una): corrido, les taparía el pie. */
+export function zocalo(l: Lienzo, a0: number, a1: number, y0: number, y1: number, f0: number, f1: number, color: string, puertas: [number, number][]) {
+  let a = a0
+  for (const [c, w] of [...puertas].sort((p, q) => p[0] - q[0])) { if (c - w / 2 > a + 0.02) l.bloque(a, c - w / 2, y0, y1, f0, f1, color); a = Math.max(a, c + w / 2) }
+  if (a1 > a + 0.02) l.bloque(a, a1, y0, y1, f0, f1, color)
+}
+/** Muros de un patio, con el grueso hacia fuera; en las esquinas salientes cada muro tapa el cuadrito que deja con el siguiente. */
+export function tapia(t: Taller, k: Clase, anillo: Punto[], y0: number, y1: number, color: string, g = 0.3) {
+  const ls = lados(anillo, true)
+  ls.forEach(([p, q], i) => {
+    const m = t.lienzo(k, [p, q]), r = ls[(i + 1) % ls.length][1], sale = (q[0] - p[0]) * (r[1] - q[1]) < (q[1] - p[1]) * (r[0] - q[0])
+    m.bloque(0, m.largo + (sale ? g : 0), y0, y1, -g, 0, color)
+  })
+}
 /** Volumen liso con pretil y azotea. Los lados que lleven fachada se quitan con `sin` (índices de `lados(contorno)`). */
 export function cuerpo(t: Taller, contorno: Punto[], c: Cuerpo, sin: number[] = []) {
   const k = c.clase ?? 'liso', p = c.pretil ?? 0.8
@@ -85,7 +121,7 @@ export function cuerpo(t: Taller, contorno: Punto[], c: Cuerpo, sin: number[] = 
     m.bloque(0, m.largo, c.y0 - 3, c.y1 + p, -0.4, 0, c.color)
     if (c.corona) m.bloque(-0.1, m.largo + 0.1, c.y1 + p, c.y1 + p + 0.18, -0.5, 0.1, c.corona)
   })
-  for (const r of c.patios ?? []) for (const l of lados(r, true)) { const m = t.lienzo(k, l); m.bloque(0, m.largo, c.y0 - 0.5, c.y1 + p, -0.3, 0, c.color) }
+  for (const r of c.patios ?? []) tapia(t, k, r, c.y0 - 0.5, c.y1 + p, c.color)
   return t.losa(k === 'cantera' || k === 'tosco' ? 'cantera' : k === 'vidrio' ? 'muro' : k, contorno, c.y1, c.techo ?? '#c09078', c.patios)
 }
 
@@ -95,7 +131,7 @@ export function portal(t: Taller, lado: [Punto, Punto], o: { y0: number; y1: num
   c.arcos(0, L, o.n, o.y0, o.y1, { imposta: Math.max(o.y0 + 1.6, Math.min(o.y1 - r - 0.5, o.y0 + 3.4)), apoyo: e, pilar: o.pilar, color: o.color })
   c.bloque(0, L, o.y0 - 2, o.y0 + 0.1, -d, 0.1, '#c9b3a4').bloque(0, L, o.y1 - 0.25, o.y1, -d, -0.5, '#bb9482')
   l.bloque(0, L, o.y0, o.y1, -d - 0.3, -d, o.muro ?? '#efe3d3')
-  if (o.puertas ?? true) for (let i = 0; i < o.n; i++) c.bloque((i + 0.5) * w - 0.8, (i + 0.5) * w + 0.8, o.y0, o.y0 + 2.9, -d, -d + 0.06, HUECO)
+  if (o.puertas ?? true) for (let i = 0; i < o.n; i++) c.claro(i % 3 === 1 ? Claro.ventana : Claro.puerta, (i + 0.5) * w, o.y0, 1.6, 2.9, -d + 0.05)
   return w
 }
 
@@ -103,7 +139,9 @@ export type Reticula = { y0: number; piso: number; pisos: number; /** ancho de c
 /** Fachada moderna: una retícula de ventanas metidas en el muro, con aletas o losas al frente si las hay. */
 export function reticula(t: Taller, lado: [Punto, Punto], r: Reticula) {
   const m = t.lienzo(r.clase ?? 'muro', lado), v = t.lienzo('vidrio', lado), L = m.largo, n = Math.max(1, Math.round(L / r.modulo)), w = L / n, [cx, cy] = r.claro ?? [0.7, 0.55], H = r.y0 + r.piso * r.pisos
+  t.vidrio.niveles(r.y0, r.piso, w)
   v.bloque(0, L, r.y0 - 2, H, -0.5, -0.22, r.vidrio ?? '#5f7884')
+  t.vidrio.niveles()
   for (let i = 0; i <= n; i++) { const e = w * (1 - cx) / 2; m.bloque(Math.max(0, i * w - e), Math.min(L, i * w + e), r.y0 - 3, H, -0.4, 0, r.muro) }
   for (let i = 0; i <= r.pisos; i++) { const e = r.piso * (1 - cy) / 2, y = r.y0 + i * r.piso; m.bloque(0, L, y - (i ? e : 2), i === r.pisos ? H + 0.8 : y + e, -0.4, 0.02, r.muro); if (r.losas) m.bloque(-0.1, L + 0.1, y - 0.14, y + 0.14, 0, 0.6, r.losas) }
   if (r.aletas) for (let i = 0; i <= n; i++) m.bloque(i * w - 0.12, i * w + 0.12, r.y0 - 2, H + 0.4, 0, 0.6, r.aletas)
@@ -164,7 +202,7 @@ export function templo(t: Taller, o: Templo) {
   lz.porton(a, 0, d.ancho, d.alto)
   for (const s of [-1, 1]) { lz.pilastra(a + s * (d.ancho / 2 + 1.35), 0, y1, 0.6, p, 0.4).pilastra(a + s * (co.ancho / 2 + 1), y1 + 0.4, H - 0.5, 0.5, p, 0.3); if (o.nichos && W > d.ancho + 7) lz.nicho(a + s * (d.ancho / 2 + 2.6), 1.6, 0.85, 2.2, s + 3) }
   lz.moldura(a - d.ancho / 2 - 1.9, a + d.ancho / 2 + 1.9, y1 + 0.4, 0.5, 0.65, 0, p).cornisa(H, 0.35, 0.4, p)
-  if (co.oculo) lz.pon(new THREE.CircleGeometry(co.ancho / 2, 24), HUECO, a, co.y + co.alto / 2, 0.03).pon(new THREE.TorusGeometry(co.ancho / 2 + 0.12, 0.14, 6, 26), p, a, co.y + co.alto / 2, 0.05)
+  if (co.oculo) lz.claro(Claro.oculo, a, co.y + (co.alto - co.ancho) / 2, co.ancho, co.ancho).pon(new THREE.TorusGeometry(co.ancho / 2 + 0.12, 0.14, 6, 26), p, a, co.y + co.alto / 2, 0.05)
   else lz.vano(a, co.ancho, co.y, co.y + co.alto, { marco: p, ceja: 'recta' })
   const r = o.remate ?? [[-W / 2, 0], [W / 2, 0], [W * 0.3, 0.7], [W * 0.2, 1.9], [0, 2.8], [-W * 0.2, 1.9], [-W * 0.3, 0.7]]
   frente.pon(new THREE.ExtrudeGeometry(new THREE.Shape(r.map(q => new THREE.Vector2(...q))), { depth: 0.8, bevelEnabled: false }), K, a, H, -0.8)

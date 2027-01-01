@@ -1,5 +1,7 @@
 import * as THREE from 'three'
+import { Uso } from '../cristal'
 import { lados, type Lienzo, type Punto } from '../palacios'
+import { Claro } from '../vanos'
 import { cuerpo, type Clase, type Obra, type Taller } from './taller'
 
 /** Hotel, iglesia y agencias del cruce de Avenida Acueducto y el Libramiento. Los letreros van como placas lisas: aquí no hay logotipos. */
@@ -175,13 +177,13 @@ function turotel(t: Taller) {
   t.losa('liso', dentro, TZ, '#a9684c')
   vela(t.lienzo('liso', lb[0]), [[0, 5.6], [7.4, 7], [t.lienzo('liso', lb[0]).largo, 5.5]], PB, b)
   vela(t.lienzo('liso', lb[1]), [[0, 5.5], [6.2, 6.8], [12.6, 5.5], [t.lienzo('liso', lb[1]).largo, 6.6]], PB, b)
-  t.lienzo('muro', lb[0]).bloque(0.8, 3, PB + 1.5, PB + 3.7, 0, 0.05, '#2b3036'); marco(t.lienzo('muro', lb[0]), 1.9, PB + 2.6, 2.2, 2.2, 0.2, 0.22, '#85888b')
+  t.lienzo('muro', lb[0]).hueco(0.8, 3, PB + 1.5, PB + 3.7, 0.05, '#85888b', Claro.cancel); marco(t.lienzo('muro', lb[0]), 1.9, PB + 2.6, 2.2, 2.2, 0.2, 0.22, '#85888b')
   ;[[4.6, 2.7, 0.09], [6.4, 2.35, -0.07], [8.2, 2.8, 0.06], [10, 2.4, -0.1]].forEach(([a, h, g]) => torcida(t, lb[0], a, PB + h, 1, 1.05, g))
   ;[[5, 2.6, -0.07], [9, 2.4, 0.08], [13, 2.7, -0.06]].forEach(([a, h, g]) => torcida(t, lb[1], a, PB + h, 1, 1.05, g))
   // Alberca poligonal de unos 10 x 5 m
   const vaso = planta(F, [20, -3.4], [23.6, -2.6], [25.4, -5], [24.8, -12.4], [21.4, -13.4], [19.8, -9])
   t.losa('muro', encoge(vaso, 1.13), TZ + 0.05, '#e4dccf').losa('muro', vaso, TZ + 0.1, '#1e5fc0')
-  for (const f of [-5.2, -7.4, -9.6]) F.bloque(17.2, 17.9, TZ + 0.25, TZ + 0.4, f - 0.95, f + 0.95, '#f1efea').bloque(17.2, 17.9, TZ + 0.4, TZ + 0.75, f - 0.95, f - 0.8, '#f1efea')
+  for (const f of [-5.2, -7.4, -9.6]) F.bloque(17.28, 17.82, TZ, TZ + 0.25, f - 0.85, f - 0.7, '#b9b6af').bloque(17.28, 17.82, TZ, TZ + 0.25, f + 0.7, f + 0.85, '#b9b6af').bloque(17.2, 17.9, TZ + 0.25, TZ + 0.4, f - 0.95, f + 0.95, '#f1efea').bloque(17.2, 17.9, TZ + 0.4, TZ + 0.75, f - 0.95, f - 0.8, '#f1efea')
   // Pérgola de cuatro postes
   for (const a of [21, 25]) for (const f of [-15.2, -19]) m.bloque(a - 0.12, a + 0.12, TZ, TZ + 2.7, f - 0.12, f + 0.12, FIERRO)
   for (const a of [21, 25]) m.bloque(a - 0.1, a + 0.1, TZ + 2.7, TZ + 2.95, -19.5, -14.7, FIERRO)
@@ -484,11 +486,11 @@ function mazda(t: Taller) {
 }
 
 export const OBRAS: Obra[] = [
-  { id: 'turotel', centro: [4563, -802], haz: turotel },
+  { id: 'turotel', centro: [4563, -802], uso: Uso.cuarto, haz: turotel },
   { id: 'mas-vida-cumbres', centro: [4594, -612], haz: masvida },
   { id: 'sol-de-michoacan', centro: [4576, -752], haz: sol },
-  { id: 'nissan-acueducto', centro: [4640, -815], haz: nissan },
-  { id: 'kia-mil-cumbres', centro: [4725, -862], haz: kia },
-  { id: 'toyota-morelia', centro: [4384, -797], haz: toyota },
-  { id: 'mazda-ravisa', centro: [4431, -730], haz: mazda },
+  { id: 'nissan-acueducto', centro: [4640, -815], uso: Uso.tienda, haz: nissan },
+  { id: 'kia-mil-cumbres', centro: [4725, -862], uso: Uso.tienda, haz: kia },
+  { id: 'toyota-morelia', centro: [4384, -797], uso: Uso.tienda, haz: toyota },
+  { id: 'mazda-ravisa', centro: [4431, -730], uso: Uso.tienda, haz: mazda },
 ]

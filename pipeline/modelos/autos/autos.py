@@ -2,6 +2,9 @@
 
   ~/herramientas-3d/bin/blender -b -P autos.py
 
+Cada vehículo sale en tres niveles: de cerca (2: juntas hundidas, faros con fondo, rines, interior y
+conductor), medio (1) y lejos (0). El color por vértice guarda oclusión (R) y a qué eje gira (G: 1 delantero, .5 trasero).
+
 Se modela en el espacio del visor (glTF): +x frente, +y arriba, +z lado derecho, piso en y=0.
 La carrocería es una malla continua por columnas (planta) y renglones (altura); vidrios, luces,
 parrillas y juntas de puerta se recortan sobre esa malla, así que no hay calcas encimadas.
@@ -16,11 +19,15 @@ MATERIALES = {
     'tinte': ('#ffffff', 0, .32), 'vidrio': ('#1f2a31', 0, .06), 'llanta': ('#1c1b1c', 0, .9),
     'metal': ('#b4b8bb', .85, .3), 'plastico': ('#26272a', 0, .6), 'faro': ('#f4f1e4', 0, .12),
     'calavera': ('#b3211c', 0, .18), 'placa': ('#f1efe9', 0, .4), 'interior': ('#121214', 0, .95),
+    'rin': ('#a9adb0', .8, .32), 'disco': ('#77797b', .8, .45), 'mica': ('#dfe6ea', 0, .05), 'fondo': ('#c9cdd0', .9, .22),
+    'direccional': ('#d8741c', 0, .2), 'forro': ('#8b877f', 0, .9), 'asiento': ('#35353a', 0, .85), 'pelo': ('#1a1310', 0, .8), 'casco': ('#a83232', 0, .3),
+    'cinta': ('#6e1f2b', 0, .3), 'cinta2': ('#e3b021', 0, .3),
     'piel': ('#9a6544', 0, .7), 'pantalon': ('#2b3548', 0, .9), 'ropa': ('#ffffff', 0, .85),
 }
 NOMBRES = list(MATERIALES)
-LARGOS = dict(sedan=4.3, compacto=3.7, pickup=5.1, combi=4.9, camion=9.6, moto=1.9)
-TOPES = dict(sedan=3500, compacto=3500, pickup=3500, combi=3500, camion=5000, moto=3000)
+LARGOS = dict(sedan=4.3, compacto=3.7, pickup=5.1, combi=4.9, camion=9.6, moto=1.9, suv=4.4, van=4.9, taxi=4.3, vocho=4.0)
+TOPES = (400, 2500, 12000)
+SUELTAS = ('pieza', 'rueda', 'persona')   # no se funden con la carrocería ni se reducen
 
 # ---------------------------------------------------------------- curvas y polígonos 2D
 
@@ -81,8 +88,9 @@ def encoge(p, d):
         if len(r) < 3: return []
     return r
 
+FINURA = 2   # nivel que se está modelando: las esquinas redondas se afinan con él
 def redondea(p, r, n=2):
-    p = envolvente(p); s = []
+    p = envolvente(p); s = []; n = min(n, FINURA) or 1
     for i, b in enumerate(p):
         a, c = p[i - 1], p[(i + 1) % len(p)]
         la, lc = math.dist(a, b), math.dist(c, b)
@@ -129,12 +137,15 @@ def normales(V, F, ang):
 
 class Vehiculo:
     def __init__(self, fino):
+        global FINURA
+        FINURA = fino
         self.fino = fino
         self.bm = bmesh.new()
         self.nrm = self.bm.loops.layers.float_vector.new('nrm')
         self.zona = self.bm.faces.layers.int.new('zona')
+        self.hoyo = self.bm.verts.layers.int.new('hoyo')
         self.zonas = {}
-        self.arbol = None
+        self.arbol = None; self.gente = []
 
     def z(self, nombre): return self.zonas.setdefault(nombre, len(self.zonas) + 1)
 
@@ -219,31 +230,92 @@ class Vehiculo:
                 if len(q) < 3: break
             if len(q) > 2 and area(q) > 1e-7: cand.append(f)
         for p, m in lados(P):
-            if not cand: return
+            if not cand: return []
             co, no = a * p[0] + b * p[1], a * m[0] + b * m[1]
             g = set(cand)
             for f in cand: g.update(f.edges); g.update(f.verts)
             r = bmesh.ops.bisect_plane(bm, geom=list(g), dist=2e-5, plane_co=co, plane_no=no)
             fs = {x for x in r['geom'] if isinstance(x, bmesh.types.BMFace)} | {f for f in cand if f.is_valid}
             cand = [f for f in fs if min((v.co - co).dot(no) for v in f.verts) < -4e-5 and max((v.co - co).dot(no) for v in f.verts) < 4e-5]
-        for f in cand: f.material_index = NOMBRES.index(mat)
+        if mat:
+            for f in cand: f.material_index = NOMBRES.index(mat)
         bm.normal_update()
+        return cand
 
     def junta(self, pts, d, zona=None, ancho=.013, mat='interior'):
-        """Línea de puerta o cofre: tira angosta que sigue la polilínea."""
+        """Línea de puerta o cofre que sigue la polilínea: de cerca, canal hundido con cantos boleados; de media distancia ya no se ve."""
+        if self.fino < 2 and ancho < .018: return
+        canal = mat == 'interior' and ancho < .018
         d = V3(d).normalized()
         a = V3((1, 0, 0)) if abs(d.y) > .9 else V3((d.z, 0, -d.x)).normalized()
         b = d.cross(a)
         P = [(V3(p).dot(a), V3(p).dot(b)) for p in pts]
-        izq, der = [], []
+        for w in ((.015, .0055) if canal else (ancho,)):
+            for f in self._tira(P, a, b, d, w, None if w == .015 else mat, zona):
+                if w == .0055:
+                    for v in f.verts: v[self.hoyo] = 1
+
+    def _tira(self, P, a, b, d, ancho, mat, zona):
+        izq, der, r = [], [], []
         for i, p in enumerate(P):
             q0, q1 = P[max(i - 1, 0)], P[min(i + 1, len(P) - 1)]
             t = V3((q1[0] - q0[0], q1[1] - q0[1], 0)).normalized()
             izq.append((p[0] - t.y * ancho / 2, p[1] + t.x * ancho / 2)); der.append((p[0] + t.y * ancho / 2, p[1] - t.x * ancho / 2))
-        for i in range(len(P) - 1): self._corta(envolvente([izq[i], izq[i + 1], der[i + 1], der[i]]), a, b, d, mat, zona)
+        for i in range(len(P) - 1): r += self._corta(envolvente([izq[i], izq[i + 1], der[i + 1], der[i]]), a, b, d, mat, zona)
+        return r
+
+    def hunde(self):
+        """Baja el fondo de los canales y bolea la normal de sus cantos."""
+        bm, h = self.bm, self.hoyo
+        vs = [v for v in bm.verts if v[h]]
+        if not vs: return
+        nn = {}
+        for v in vs:
+            n = sum((l[self.nrm] for l in v.link_loops), V3((0, 0, 0)))
+            if abs(v.co.z) < 2e-4: n.z = 0
+            nn[v] = n.normalized()
+        oscuro = NOMBRES.index('interior'); nuevas = {}
+        for e in {e for v in vs for e in v.link_edges}:
+            fs = e.link_faces
+            if len(fs) != 2 or not all(v[h] for v in e.verts) or (fs[0].material_index == oscuro) == (fs[1].material_index == oscuro): continue
+            f = fs[0] if fs[1].material_index == oscuro else fs[1]; u = (e.verts[1].co - e.verts[0].co).normalized()
+            for l in f.loops:
+                if l.vert not in e.verts: continue
+                n = nn[l.vert]; q = l.vert.co - f.calc_center_median(); q -= u * q.dot(u); q -= n * q.dot(n)
+                if q.length > 1e-7: nuevas[l] = (n + q.normalized() * 1.1).normalized()
+        for l, n in nuevas.items(): l[self.nrm] = n
+        for v in vs: v.co -= nn[v] * .006; v[h] = 0
+        bm.normal_update(); self.arbol = None
+
+    def cuenca(self, zonas, d, prof=.055):
+        """Vacía un faro: la cara queda como mica y detrás van el reflector y dos proyectores."""
+        d = V3(d).normalized(); k = NOMBRES.index('faro'); zs = {self.z(z) for z in zonas}
+        fs = [f for f in self.bm.faces if f.material_index == k and f[self.zona] in zs]
+        if not fs: return
+        A = sum(f.calc_area() for f in fs); c = sum((f.calc_center_median() * f.calc_area() for f in fs), V3((0, 0, 0))) / A
+        vs = list({v for f in fs for v in f.verts}); num = {v: i for i, v in enumerate(vs)}; n = len(vs)
+        def hondo(p): q = p - c; z = d * q.dot(d); return c + (q - z) * .84 + z * .6 - d * prof
+        V = [v.co.copy() for v in vs] + [hondo(v.co) for v in vs]
+        F = [([num[v] + n for v in f.verts], 'fondo') for f in fs]
+        dentro = set(fs)
+        for f in fs:
+            for l in f.loops:
+                if all(g in dentro for g in l.edge.link_faces): continue
+                a, b = num[l.vert], num[l.link_loop_next.vert]
+                F.append(([a, b, b + n, a + n], 'plastico'))
+        for f in fs: f.material_index = NOMBRES.index('mica')
+        P = [v.co - c for v in vs]; P = [p - d * p.dot(d) for p in P]
+        u = max(P, key=lambda p: p.length).normalized(); u = u if u.x < 0 else -u; w = d.cross(u)
+        lu = max(p.dot(u) for p in P) - min(p.dot(u) for p in P); R = min(A / lu * .40, .085)
+        self.mete(V, F, 35, 'pieza')
+        for s in ((-.17, .17) if lu > 3.6 * R else (0,)):
+            o = c + u * lu * s - d * prof * .9
+            self.pieza(*loft([aro(o, u, w, R, R, 14), aro(o + d * prof * .5, u, w, R, R, 14), aro(o + d * prof * .5, u, w, R * .84, R * .84, 14), aro(o + d * prof * .2, u, w, R * .78, R * .78, 14)], 'fondo', (False, False)), 35)
+            self.pieza(*loft([aro(o + d * prof * .2, u, w, R * .78, R * .78, 14), aro(o + d * prof * .42, u, w, R * .6, R * .6, 14), aro(o + d * prof * .5, u, w, R * .25, R * .25, 14)], 'faro', (False, True)), 60)
 
     def refleja(self):
         """Duplica la mitad z >= 0 y suelda el eje."""
+        self.hunde()
         bm, par = self.bm, {}
         for v in bm.verts[:]:
             if abs(v.co.z) < 2e-4: v.co.z = 0; par[v] = v
@@ -255,20 +327,32 @@ class Vehiculo:
             c.material_index, c.smooth, c[self.zona] = f.material_index, True, f[self.zona]
             for n, l in zip(c.loops, ls):
                 q = l[self.nrm]; n[self.nrm] = V3((q.x, q.y, -q.z))
-        self.simplifica(2.2 if self.fino else 9)
+        self.simplifica((13, 7, .8)[self.fino])
+
+    def estira(self, kx, ky, kz, dy, m):
+        """Cambia las proporciones de la carrocería ya cortada y de sus medidas `m`."""
+        def p(c): c.x *= kx; c.y = dy + c.y * ky; c.z *= kz
+        for v in self.bm.verts: p(v.co)
+        for f in self.bm.faces:
+            for l in f.loops: n = l[self.nrm]; l[self.nrm] = V3((n.x / kx, n.y / ky, n.z / kz)).normalized()
+        for c in {id(c): c for k in ('pf', 'pr') for q in m[k] for c in q}.values(): p(c)
+        for c in m['orilla']: p(c)
+        b = m['base']; m['base'] = lambda x: dy + b(x / kx) * ky
+        self.bm.normal_update(); self.arbol = None
 
     def objeto(self, nombre, largo, tope, alto=None):
+        self.hunde()
         bm = self.bm
-        self.simplifica(2.2 if self.fino else 9, False)
+        self.simplifica((13, 7, .8)[self.fino], False)
         if '-v' in sys.argv:
             d, nom = {}, {v: k for k, v in self.zonas.items()}
             for f in bm.faces: d[nom[f[self.zona]]] = d.get(nom[f[self.zona]], 0) + len(f.verts) - 2
             print('  ', nombre, d)
         bmesh.ops.triangulate(bm, faces=bm.faces[:], quad_method='BEAUTY', ngon_method='BEAUTY')
         bm.verts.index_update()
-        suelta = self.zonas.get('pieza', -1)
+        suelta = {self.zonas.get(z, -1): i + 1 for i, z in enumerate(SUELTAS)}
         P = [v.co.copy() for v in bm.verts]
-        T = [([v.index for v in f.verts], f.material_index, [V3(l[self.nrm]) for l in f.loops], f[self.zona] == suelta) for f in bm.faces if f.calc_area() > 1e-8]
+        T = [([v.index for v in f.verts], f.material_index, [V3(l[self.nrm]) for l in f.loops], suelta.get(f[self.zona], 0)) for f in bm.faces if f.calc_area() > 1e-8]
         bm.free()
         antes = len(T); T = reduce_malla(P, T, tope)
         x0, x1 = min(P[i].x for t in T for i in t[0]), max(P[i].x for t in T for i in t[0])
@@ -290,6 +374,10 @@ class Vehiculo:
                 q = V3((q.x / k, -q.z, q.y / h)); q = q.normalized() if q.length > 1e-6 else f.normal.copy()
                 N.append(f.normal.copy() if q.dot(f.normal) < .05 else q)
         me.normals_split_custom_set(N)
+        def quien(t):
+            c = sum((P[i] for i in t[0]), V3((0, 0, 0))) / 3
+            return min(range(len(self.gente)), key=lambda j: (self.gente[j].x - c.x) ** 2 + (self.gente[j].z - c.z) ** 2) * .37 % 1 if t[3] == 3 and self.gente else 0
+        hornea(me, [t[1] for t in T], [t[3] for t in T], [quien(t) for t in T])
         o = bpy.data.objects.new(nombre, me)
         bpy.context.scene.collection.objects.link(o)
         return o
@@ -378,6 +466,30 @@ def reduce_malla(P, T, tope):
     if peor: print(f'   error de la reducción: {math.sqrt(peor) * 1000:.1f} mm')
     return [t for k, t in enumerate(T) if vivo[k]]
 
+def hornea(me, mats, sueltas, gente, rayos=56):
+    """Color por esquina: R oclusión, G eje, B pasajero. Oclusión por esquina contra el propio vehículo y el piso. El vidrio deja pasar y el conductor no tapa, porque a veces no está."""
+    V = [v.co.copy() for v in me.vertices]; F = [list(p.vertices) for p in me.polygons]
+    claro = {NOMBRES.index(k) for k in ('vidrio', 'mica')}
+    arbol = BVHTree.FromPolygons(V, [f for f, m, s in zip(F, mats, sueltas) if m not in claro and s != 3])
+    D, oro, hecho = [], math.pi * (3 - math.sqrt(5)), {}
+    for i in range(rayos):
+        r = math.sqrt((i + .5) / rayos); D.append((r * math.cos(i * oro), r * math.sin(i * oro), math.sqrt(1 - r * r)))
+    at = me.color_attributes.new('dato', 'FLOAT_COLOR', 'CORNER'); alcance = 1.1
+    for p, f, m, s, g in zip(me.polygons, F, mats, sueltas, gente):
+        eje = (1. if p.center.x > 0 else .5) if s == 2 else 0
+        for li, vi in zip(p.loop_indices, f):
+            n = me.corner_normals[li].vector; k = (vi, round(n.x, 1), round(n.y, 1), round(n.z, 1))
+            if k not in hecho:
+                n = V3(n); a = n.orthogonal().normalized(); b = n.cross(a); tapa = 0
+                o = V[vi].lerp(p.center, .02) + n * .004
+                for x, y, z in D:
+                    d = a * x + b * y + n * z
+                    _, _, _, t = arbol.ray_cast(o, d, alcance)
+                    if t is not None: tapa += 1 - t / alcance
+                    elif d.z < 0 and o.z / -d.z < alcance: tapa += .75 * (1 - o.z / -d.z / alcance)
+                hecho[k] = max(0, 1 - tapa / rayos) ** 1.15
+            at.data[li].color = (hecho[k], eje, g, 1)
+
 def material(nombre):
     m = bpy.data.materials.get(nombre)
     if m: return m
@@ -439,8 +551,53 @@ def bloque(x0, x1, y0, y1, z0, z1, bis, mat):
     def r(x, k): return [V3((x, y, z)) for y, z in ((y0 + k, z0 + bis + k), (y0 + bis + k, z0 + k), (y1 - bis - k, z0 + k), (y1 - k, z0 + bis + k), (y1 - k, z1 - bis - k), (y1 - bis - k, z1 - k), (y0 + bis + k, z1 - k), (y0 + k, z1 - bis - k))]
     return loft([r(x0, bis * .6), r(x0 + bis, 0), r(x1 - bis, 0), r(x1, bis * .6)], mat)
 
+def rueda_fina(car, x, z, r, ancho, rin, estilo, n=26):
+    """Llanta torneada con hombro redondo, aro, disco de freno y rin de uno de cuatro diseños."""
+    def torno(perfil, mats, ang=32, m=n):
+        V = [V3((x + a * math.cos(2 * math.pi * (i + .5) / m), r + a * math.sin(2 * math.pi * (i + .5) / m), z + b)) for a, b in perfil for i in range(m)]
+        F = [([k * m + i, k * m + (i + 1) % m, k * m + m + (i + 1) % m, k * m + m + i], mats if isinstance(mats, str) else mats[k]) for k in range(len(perfil) - 1) for i in range(m)]
+        # hacia afuera: el lado derecho de quien recorre el perfil
+        q = (V[F[0][0][1]] - V[F[0][0][0]]).cross(V[F[0][0][2]] - V[F[0][0][1]])
+        da, db = perfil[1][0] - perfil[0][0], perfil[1][1] - perfil[0][1]; t = math.pi / m * 2
+        if q.x * math.cos(t) * db + q.y * math.sin(t) * db - q.z * da < 0: F = [(f[::-1], k) for f, k in F]
+        for s in (1, -1): car.mete([V3((p.x, p.y, p.z * s)) for p in V], F if s > 0 else [(f[::-1], k) for f, k in F], ang, 'rueda')
+    def plano(pts, mat):
+        """Cara suelta que mira hacia afuera."""
+        q = sum((pts[i - 1].cross(pts[i]) for i in range(len(pts))), V3((0, 0, 0))); f = list(range(len(pts)))
+        for s in (1, -1): car.mete([V3((p.x, p.y, p.z * s)) for p in pts], [(f if (q.z > 0) == (s > 0) else f[::-1], mat)], 20, 'rueda')
+    def punto(a, rr, dz, lado=0.): return V3((x + rr * math.cos(a) - lado * math.sin(a), r + rr * math.sin(a) + lado * math.cos(a), z + dz))
+    h = r - rin
+    torno([(rin * .7, .008 - ancho), (r - .03, -ancho), (r, .03 - ancho), (r, -.034), (r - .010, -.014), (r - .032, -.003), (rin + h * .42, .002), (rin + h * .10, -.005), (rin, -.012)], 'llanta', 48)
+    acero = estilo == 'acero'
+    torno([(rin, -.012), (rin * .975, -.004), (rin * .93, -.010), (rin * .90, -.03), (rin * .86, -.11)], ['rin', 'rin', 'rin', 'rin' if acero else 'disco'], 40)
+    plano([punto(2 * math.pi * i / 20, rin * .87, -.11) for i in range(20)], 'interior')
+    if acero:
+        # plato estampado con ventanas ovaladas y tapa al centro
+        torno([(rin * .90, -.03), (rin * .80, -.052), (rin * .60, -.040), (rin * .46, -.026), (rin * .30, -.034), (rin * .2, -.034)], 'rin', 50)
+        for k in range(9):
+            a = 2 * math.pi * k / 9; plano([punto(a, rin * (.70 + .075 * math.cos(w)), -.0445 - .009 * math.cos(w) + .004, rin * .10 * math.sin(w)) for w in (2 * math.pi * q / 8 for q in range(8))], 'interior')
+        torno([(rin * .27, -.034), (rin * .25, -.008), (rin * .17, .002), (.001, .004)], 'metal', 40, 14)
+        return
+    torno([(rin * .62, -.085), (rin * .20, -.085)], 'disco', 30, 20)
+    nr, par, w0, w1, prof = dict(rayos=(5, .16, .105, .085, .045), aspas=(8, 0, .17, .235, .03), grueso=(6, 0, .20, .25, .05), fino=(10, 0, .09, .10, .045))[estilo]
+    for k in range(nr):
+        for des in ((-par, par) if par else (0,)):
+            a0 = 2 * math.pi * (k + .25) / nr; V, F = [], []
+            for q, (rr, w, dz) in enumerate(((.20, w0, -.022), (.60, (w0 + w1) / 2, -.012), (.94, w1, -.014))):
+                a = a0 + des * (.55 + .45 * q / 2)
+                V += [punto(a, rin * rr, dz - .007, -rin * w * .5), punto(a, rin * rr, dz, -rin * w * .34), punto(a, rin * rr, dz, rin * w * .34), punto(a, rin * rr, dz - .007, rin * w * .5), punto(a, rin * rr, dz - prof, rin * w * .62), punto(a, rin * rr, dz - prof, -rin * w * .62)]
+            for q in range(2):
+                for c0, c1, m in ((0, 1, 'rin'), (1, 2, 'rin'), (2, 3, 'rin'), (3, 4, 'disco'), (5, 0, 'disco')):
+                    F.append(([q * 6 + c0, q * 6 + 6 + c0, q * 6 + 6 + c1, q * 6 + c1], m))
+            if (V[F[1][0][1]] - V[F[1][0][0]]).cross(V[F[1][0][2]] - V[F[1][0][1]]).z < 0: F = [(f[::-1], m) for f, m in F]
+            for s in (1, -1): car.mete([V3((p.x, p.y, p.z * s)) for p in V], F if s > 0 else [(f[::-1], m) for f, m in F], 35, 'rueda')
+    torno([(rin * .27, -.055), (rin * .26, -.020), (rin * .22, -.012), (rin * .12, -.010), (.001, -.008)], ['rin', 'rin', 'rin', 'disco'], 40, 16)
+    for k in range(5):
+        a = 2 * math.pi * (k + .75) / 5; plano([punto(a + .30 * math.cos(w) / 2.2, rin * .19 + .008 * math.sin(w), -.0108) for w in (0, 1.05, 2.09, 3.14, 4.19, 5.24)], 'interior')
+
 def rueda(car, x, z, r, ancho, rin, estilo='rayos', n=18):
     """Rueda con centro en (x, r); la cara exterior queda en z. Un par, izquierda y derecha."""
+    if car.fino == 2: return rueda_fina(car, x, z, r, ancho, rin, estilo)
     F, V = [], []
     def anillo(rr, dz):
         i0 = len(V)
@@ -455,7 +612,7 @@ def rueda(car, x, z, r, ancho, rin, estilo='rayos', n=18):
         # el piso de la llanta solo se ve por debajo del arco
         F += [([a + i, a + (i + 1) % n, b + (i + 1) % n, b + i], 'llanta') for i in range(n) if math.sin(2 * math.pi * (i + 1) / n) < .1]
         banda(b, c, 'llanta'); F.append(([c + i for i in range(n)], 'metal'))
-        return car.pieza(V, F, 50, espejo=True)
+        return car.pieza(V, F, 50, espejo=True, zona='rueda')
     b, c, d, e = anillo(r, -ancho), anillo(r, -.03), anillo(r * .955, -.006), anillo(rin, 0)
     banda(b, c, 'llanta'); banda(c, d, 'llanta'); banda(d, e, 'llanta')
     F.append(([b + i for i in range(n)][::-1], 'llanta'))
@@ -463,7 +620,7 @@ def rueda(car, x, z, r, ancho, rin, estilo='rayos', n=18):
     if estilo == 'rayos':
         g = len(V); V.append(V3((x, r, z - .085)))
         for i in range(n): F.append(([f + i, f + (i + 1) % n, g], 'interior'))
-        car.pieza(V, F, 42, espejo=True)
+        car.pieza(V, F, 42, espejo=True, zona='rueda')
         nr = 5; hub = rin * .24
         A, B = [], []
         for k in range(nr):
@@ -477,21 +634,150 @@ def rueda(car, x, z, r, ancho, rin, estilo='rayos', n=18):
         for f_, _ in B[:1]:
             for i in range(4): q += A[f_[i - 1]].cross(A[f_[i]])
         if q.z < 0: B = [(f_[::-1], m) for f_, m in B]
-        car.mete(A, B, 30, 'pieza'); car.mete([V3((p.x, p.y, -p.z)) for p in A], [(f_[::-1], m) for f_, m in B], 30, 'pieza')
-        car.pieza(*loft([aro((x, r, z - .03), (1, 0, 0), (0, 1, 0), hub, hub, 8), aro((x, r, z - .012), (1, 0, 0), (0, 1, 0), hub * .8, hub * .8, 8)], 'metal', (False, True)), 30, espejo=True)
+        car.mete(A, B, 30, 'rueda'); car.mete([V3((p.x, p.y, -p.z)) for p in A], [(f_[::-1], m) for f_, m in B], 30, 'rueda')
+        car.pieza(*loft([aro((x, r, z - .03), (1, 0, 0), (0, 1, 0), hub, hub, 8), aro((x, r, z - .012), (1, 0, 0), (0, 1, 0), hub * .8, hub * .8, 8)], 'metal', (False, True)), 30, espejo=True, zona='rueda')
     else:
         # rin de acero: plato hundido, ventanas oscuras sugeridas y maza al centro
         g = anillo(rin * .74, -.075); banda(f, g, 'metal')
         h = anillo(rin * .60, -.085); banda(g, h, 'interior')
         k = anillo(rin * .36, -.04); banda(h, k, 'metal'); F.append(([k + i for i in range(n)], 'metal'))
-        car.pieza(V, F, 42, espejo=True)
-        car.pieza(*loft([aro((x, r, z - .042), (1, 0, 0), (0, 1, 0), rin * .2, rin * .2, 8), aro((x, r, z - .005), (1, 0, 0), (0, 1, 0), rin * .15, rin * .15, 8)], 'plastico', (False, True)), 30, espejo=True)
+        car.pieza(V, F, 42, espejo=True, zona='rueda')
+        car.pieza(*loft([aro((x, r, z - .042), (1, 0, 0), (0, 1, 0), rin * .2, rin * .2, 8), aro((x, r, z - .005), (1, 0, 0), (0, 1, 0), rin * .15, rin * .15, 8)], 'plastico', (False, True)), 30, espejo=True, zona='rueda')
+
+# ---------------------------------------------------------------- interior
+
+def forra(car):
+    """Forro de la cabina: la lámina que queda entre vidrios, vista por dentro. Se llama ya con los vidrios cortados y antes de reflejar."""
+    if car.fino < 2: return
+    bm, zs, vid = car.bm, {car.z(k) for k in ('cabina', 'techo', 'parabrisas', 'medallon')}, NOMBRES.index('vidrio')
+    V, F, num = [], [], {}
+    for f in bm.faces:
+        if f[car.zona] not in zs or f.material_index == vid: continue
+        ids = []
+        for v in f.verts:
+            if v not in num:
+                num[v] = len(V); n = V3((0, 0, 0))
+                for l in v.link_loops: n += l[car.nrm]
+                p = v.co - n.normalized() * (.004 if any(g.material_index == vid for g in v.link_faces) else .028)
+                if abs(v.co.z) < 2e-4: p.z = 0
+                V.append(p)
+            ids.append(num[v])
+        F.append((ids[::-1], 'forro'))
+    car.mete(V, F, 45, 'forro_', eje=True)
+    fs = [f for f in bm.faces if f[car.zona] == car.z('forro_')]
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(9), use_dissolve_boundaries=False, verts=list({v for f in fs for v in f.verts if abs(v.co.z) > 2e-4}), edges=list({e for f in fs for e in f.edges}))
+    bm.normal_update(); car.arbol = None
+
+def gira(V, c, ang):
+    """Gira puntos alrededor del eje z que pasa por c (x, y)."""
+    co, si = math.cos(ang), math.sin(ang)
+    return [V3((c[0] + (p.x - c[0]) * co - (p.y - c[1]) * si, c[1] + (p.x - c[0]) * si + (p.y - c[1]) * co, p.z)) for p in V]
+
+def asiento(car, x, y, z, w, alto=.60, cabeceras=(0,), mat='asiento'):
+    """Asiento con la cadera en x y el cojín a la altura y. `w` es el medio ancho."""
+    if len(cabeceras) == 0:   # banca corrida: dos cajas de arista viva suavizada
+        for (x0, x1, y0, y1), g in (((x - .12, x + .38, y - .13, y), .09), ((x - .29, x - .19, y - .10, y + alto), .24)):
+            V = [V3((a, b, c)) for a in (x0, x1) for b, c in ((y0, z - w), (y1, z - w), (y1, z + w), (y0, z + w))]
+            car.pieza(gira(V, (x - .1, y), g), [([0, 1, 2, 3], mat), ([7, 6, 5, 4], mat)] + [([i, (i + 1) % 4, (i + 1) % 4 + 4, i + 4][::-1], mat) for i in range(4)], 40)
+        return
+    V, F = bloque(x - .12, x + .40, y - .15, y, z - w, z + w, .035, mat); car.pieza(gira(V, (x, y), .09), F, 40)
+    V, F = bloque(x - .30, x - .16, y - .10, y + alto, z - w, z + w, .045, mat); car.pieza(gira(V, (x - .2, y), .24), F, 40)
+    for c in cabeceras:
+        V, F = bloque(x - .275, x - .175, y + alto + .03, y + alto + .19, z + c - .12, z + c + .12, .035, mat); car.pieza(gira(V, (x - .2, y), .24), F, 40)
+
+def sentado(car, x, y, z, volante=None, k=.9):
+    """Persona sentada, con la cadera en (x, y, z); si hay volante lo toma con las dos manos."""
+    car.gente.append(V3((x + .2, y, z)))
+    def q(a, b, c=0.): return (x + a * k, y + b * k, z + c * k)
+    a10, a7 = (10, 7) if volante else (7, 4)
+    X, Z = V3((1, -.18, 0)).normalized(), (0, 0, 1)
+    def pon(g, ang=60): car.pieza(*g, ang, 'persona')
+    pon(loft([aro(q(a, b), Z, X, w * k, d * k, a10, 2.3, .5) for a, b, w, d in ((.02, .02, .165, .12), (-.02, .20, .155, .11), (-.06, .38, .18, .12), (-.085, .50, .185, .10), (-.09, .565, .12, .075), (-.085, .60, .06, .055))], 'ropa'))
+    pon(tubo([q(-.085, .58), q(-.055, .70)], .052 * k, a7, 'piel', (False, False)))
+    cara = [(.66, .05, .055, -.02), (.69, .07, .085, -.06), (.74, .078, .095, -.085), (.80, .08, .093, -.095), (.85, .072, .075, -.09), (.89, .045, .035, -.06)]
+    pon(loft([aro(q(-.04 + (a + b) / 2, h), Z, (1, 0, 0), w * k, (a - b) / 2 * k, a10, 2.1, .5) for h, w, a, b in cara], 'piel'))
+    pelo = [(.74, .084, -.01, -.10), (.80, .088, .02, -.108), (.845, .086, .085, -.104), (.88, .066, .065, -.085), (.905, .03, .02, -.04)]
+    pon(loft([aro(q(-.04 + (a + b) / 2, h), Z, (1, 0, 0), w * k, (a - b) / 2 * k, a10, 2.1, .5) for h, w, a, b in pelo], 'pelo'))
+    for s in (1, -1):
+        pon(tubo([q(.0, .0, .09 * s), q(.25, .05, .11 * s), q(.44, .04, .12 * s), q(.60, -.30, .11 * s)], [.085 * k, .08 * k, .065 * k, .05 * k], a7, 'pantalon'))
+        h = volante and (volante[0] - .02, volante[1] + .05, volante[2] + .16 * s)
+        codo = q(.10, .23, .25 * s) if volante else q(.08, .20, .23 * s)
+        mano = h or q(.33, .13, .10 * s)
+        pon(tubo([q(-.085, .52, .12 * s), q(-.08, .50, .19 * s), codo, V3(codo).lerp(V3(mano), .8)], [.055 * k, .058 * k, .046 * k, .036 * k], a7, 'ropa'))
+        pon(tubo([V3(codo).lerp(V3(mano), .76), V3(mano)], [.032 * k, .036 * k], a7 - 1, 'piel'))
+
+def habitaculo(car, m, piso, conductor, bancas=(), repisa=None, tabl=.30, mampara=None, largo_cofre=None):
+    """Tina, tablero, volante, asientos y quien maneja. Se llama después de reflejar: conductor y bancas son (x, y[, z, medio ancho])."""
+    if car.fino < 2: return
+    o = m['orilla']; lado = [V3((p.x, p.y + .01, p.z - .012)) for p in o]; pf0, pr0 = m['pf'][0][0], m['pr'][0][0]
+    atras = mampara if mampara is not None else o[-1].x + .04
+    lado = [p for p in lado if p.x > atras + .05] + [V3((atras, m['base'](max(atras, o[-1].x)) + .01, min(lado, key=lambda p: abs(p.x - atras)).z))]
+    for s in (1, -1):
+        V = [V3((p.x, p.y, p.z * s)) for p in lado] + [V3((p.x, p.y - .10, (p.z - .05) * s)) for p in lado] + [V3((p.x, piso, (p.z - .08) * s)) for p in lado]; n = len(lado); F = []
+        for k in (0, n):
+            for i in range(n - 1):
+                f = [k + i, k + i + 1, k + n + i + 1, k + n + i]; q = (V[f[1]] - V[f[0]]).cross(V[f[2]] - V[f[0]])
+                F.append((f if q.z * s < 0 else f[::-1], 'asiento' if k else 'interior'))
+        car.mete(V, F, 40, 'pieza')
+    fondo = [V3((p.x, piso, (p.z - .08) * s)) for s in (1, -1) for p in (lado if s > 0 else lado[::-1])]
+    q = sum((fondo[i - 1].cross(fondo[i]) for i in range(len(fondo))), V3((0, 0, 0))); f = list(range(len(fondo))); car.mete(fondo, [(f if q.y > 0 else f[::-1], 'interior')], 20, 'pieza')
+    w0, w1 = lado[0].z, lado[-1].z
+    def pared(x, y0, y1, w, hacia, mat, mete=0.):
+        V = [V3((x, y0, -w)), V3((x, y0, w)), V3((x, y1, w - mete)), V3((x, y1, mete - w))]; q = (V[1] - V[0]).cross(V[2] - V[0]); f = [0, 1, 2, 3]; car.mete(V, [(f if q.x * hacia > 0 else f[::-1], mat)], 20, 'pieza')
+    pared(lado[0].x, piso, lado[0].y, w0, -1, 'interior')
+    pared(atras, piso, 1.9 if mampara is not None else lado[-1].y, w1, 1, 'forro' if mampara is not None else 'interior', .14 if mampara is not None else 0) # la caja se cierra hacia arriba
+    # tablero: entra bajo el cofre hasta la base del parabrisas y remata en curva hacia la cabina
+    xb, yb = o[0].x, o[0].y; w = w0 - .02
+    def corte(s):
+        p = en_panel(m['pf'], abs(s) * .96, 0); g = math.copysign(p.z, s) * .98
+        return [V3((x, y, z)) for x, y, z in ((p.x - .01, p.y - .02, g), *((a, b, s * w) for a, b in ( (xb - tabl * .2, yb - .015), (xb - tabl * .7, yb - .02), (xb - tabl * .95, yb - .055), (xb - tabl, yb - .12), (xb - tabl * .85, yb - .30), (xb - tabl * .4, yb - .36))), (p.x - .01, p.y - .36, g))]
+    car.pieza(*loft([corte(s) for s in (-1, -.8, -.5, 0, .5, .8, 1)], 'plastico'), 50)
+    xc, yc, zc = conductor[:3]; xt = xb - tabl
+    vx, vy = min(xt - .10, xc + .56), yc + .37
+    car.pieza(*bloque(xt - .03, xt + .16, yb - .05, yb + .035, zc - .17, zc + .17, .03, 'plastico'), 40)
+    c, u, v = V3((vx, vy, zc)), V3((0, 0, 1)), V3((-.42, 1, 0)).normalized(); na = u.cross(v); R = .185
+    nt, V, F = 18, [], []
+    for i in range(nt):
+        a = 2 * math.pi * i / nt; e = u * math.cos(a) + v * math.sin(a)
+        V += [c + e * (R + .014 * math.cos(b)) + na * .014 * math.sin(b) for b in (0, math.pi / 2, math.pi, 3 * math.pi / 2)]
+    for i in range(nt):
+        for j in range(4): F.append(([i * 4 + j, (i + 1) % nt * 4 + j, (i + 1) % nt * 4 + (j + 1) % 4, i * 4 + (j + 1) % 4], 'interior'))
+    car.pieza(V, F, 70)
+    for a in (0, math.pi, -math.pi / 2): car.pieza(*tubo([c, c + (u * math.cos(a) + v * math.sin(a)) * R], [.03, .016], 4, 'interior', (False, False)), 50)
+    car.pieza(*tubo([c - na * (.02 if na.x < 0 else -.02), V3((xt + .05, vy - .12, zc))], [.055, .05], 8, 'interior'), 50)
+    asiento(car, xc, yc, zc, .235); asiento(car, xc, yc, -zc, .235)
+    sentado(car, xc, yc + .03, zc, (vx, vy, zc))
+    for b in bancas: asiento(car, *b[:4], alto=b[4] if len(b) > 4 else .56, cabeceras=b[5] if len(b) > 5 else ())
+    repisa = repisa or (atras, lado[-1].y - .01)
+    if mampara is None: # tapa tras el último respaldo, a la altura de la ventana
+        V, F = [], []
+        for s in (-1, -.8, -.5, 0, .5, .8, 1):
+            p = en_panel(m['pr'], abs(s) * .96, 0); V += [V3((*repisa, s * w1)), V3((min(p.x + .01, repisa[0] - .02), p.y - .015, math.copysign(p.z, s) * .97))]
+        for k in range(6):
+            f = [2 * k, 2 * k + 1, 2 * k + 3, 2 * k + 2]; q = (V[f[1]] - V[f[0]]).cross(V[f[2]] - V[f[0]]); F.append((f if q.y > 0 else f[::-1], 'interior'))
+        car.mete(V, F, 20, 'pieza')
 
 # ---------------------------------------------------------------- carrocería continua
+
+def afina(e):
+    """Más renglones, columnas y puntos de planta para el nivel de cerca; las curvas de la hoja no cambian."""
+    e = dict(e); R = e['renglones']; n = len(R)
+    de = {k: curva([(i, q.get(k, 0)) for i, q in enumerate(R)]) for k in ('w', 'dn', 'dr')}
+    def medio(i):
+        a, b = curva(R[i]['y']), curva(R[i + 1]['y'])
+        return dict(y=lambda x: (a(x) + b(x)) / 2, **{k: f(i + .5) for k, f in de.items()})
+    e['renglones'] = [R[0]] + [q for i in range(1, n - 1) for q in (R[i], medio(i))] + [R[-1]]
+    e['K'] = 2 * e.get('K', 3) - 1
+    for k in ('fz', 'rz'): e[k] = [e[k][0]] + [q for a, b in zip(e[k], e[k][1:]) for q in ((a + b) / 2, b)]
+    e['seg'] = e.get('seg', 8) * 2
+    a, b = e.get('xd', e['xR'] * .8), e.get('xc', e['xN'] * .8); m = max(6, round((b - a) / .17))
+    e['extra'] = e['extra'] + [a + (b - a) * i / m for i in range(1, m)]
+    return e
 
 def casco(car, e, mat='tinte'):
     """Carrocería a partir de su hoja de medidas `e`. Construye solo la mitad z >= 0."""
     fino = car.fino
+    if fino == 2: e = afina(e)
     xN, xR = e['xN'], e['xR']
     fz, rz = e['fz'], e['rz']
     if not fino: fz, rz = [fz[i] for i in e['lejos_z']], [rz[i] for i in e['lejos_z']]
@@ -499,7 +785,7 @@ def casco(car, e, mat='tinte'):
     ren = e['renglones']
     if not fino: ren = [ren[i] for i in e.get('lejos_r', (0, 1, 3, 5))]
     K = (e.get('K', 3)) if fino else 2
-    Y = [curva(q['y']) for q in ren]
+    Y = [q['y'] if callable(q['y']) else curva(q['y']) for q in ren]
     # columnas: (x, z, tipo)
     front = [(xN - pf(z), z) for z in fz]; rear = [(xR + pr(z), z) for z in rz][::-1]
     ancho = curva([front[-1], rear[0]] + e['anchos'])
@@ -617,7 +903,7 @@ def casco(car, e, mat='tinte'):
         t = (x - xf) / (xr - xf)
         G.append([techo(x + e['arco_tf'] * (1 - a * a) * max(0, 1 - 2.2 * t) - e['arco_tr'] * (1 - a * a) * max(0, 2.2 * t - 1.2), z * (a + (b - a) * t), a + (b - a) * t) for a, b in zip(ff, fr)])
     malla2(G, mat, 'techo', lambda c: V3((0, 1, 0)))
-    vv = [0, .5, .92] if fino else [0]
+    vv = NIVEL_V[:-1] if fino == 2 else [0, .5, .92] if fino else [0]
     comba = e.get('comba', .02)
     def panel(B, T, zona, hacia, es_lado):
         filas = []
@@ -652,12 +938,13 @@ def casco(car, e, mat='tinte'):
         for k in range(len(i0)): q += V[i0[k - 1]].cross(V[i0[k]])
         F.append((i0 if q.y > 0 else i0[::-1], 'plastico', 'forro'))
     car.mete(V, F, e.get('pliegue', 33) if fino else 33, eje=True)
-    car.simplifica(1.6 if fino else 12)
+    car.simplifica((12, 1.6, .7)[fino])
     # medidas útiles para los recortes
     m = dict(base=curva([(P[c][top].x, P[c][top].y) for c in lado]), rail=curva([(x, yt(x) - vu) for x, _ in tl]), xf=xf, xr=xr,
-             pf=pf_, pr=pr_)
+             pf=pf_, pr=pr_, orilla=[P[c][top].copy() for c in lado])
     return m
 
+NIVEL_V = [0, .23, .46, .69, .92, 1]
 def en_panel(filas, f, v):
     """Punto del parabrisas o medallón: f de 0 (centro) a 1 (poste), v de 0 (base) a 1 (techo)."""
     zs = [c[0].z for c in filas]; zm = zs[-1]; k = f * zm
@@ -666,7 +953,7 @@ def en_panel(filas, f, v):
     def col(c):
         a = v * (len(c) - 1) if len(c) == 2 else None
         if a is not None: return c[0].lerp(c[1], v)
-        ns = [0, .5, .92, 1]; j = max(q for q in range(3) if ns[q] <= v + 1e-9)
+        ns = NIVEL_V if len(c) == 6 else [0, .5, .92, 1]; j = max(q for q in range(len(ns) - 1) if ns[q] <= v + 1e-9)
         return c[j].lerp(c[j + 1], (v - ns[j]) / (ns[j + 1] - ns[j]))
     return col(filas[i]).lerp(col(filas[i + 1]), t)
 
@@ -699,6 +986,7 @@ def espejos(car, x, y, z, esc=1., mat='tinte', brazo=.06, alto=1., n=8):
     car.pieza(*tubo([(x + .01, y - .045 * esc * alto, z - .03), (x, y - .03 * esc, z + brazo + .03)], [.022, .017], 4, 'plastico', (False, False)), 60, espejo=True)
 
 def manija(car, x, y, lados_=(1, -1), mat='tinte'):
+    if car.fino < 2: return
     for s in lados_:
         p, n = car.rayo((x, y, 3 * s), (0, 0, -s))
         base = p - n * .004
@@ -712,6 +1000,7 @@ def matricula(car, y, atras, x=0):
 
 def limpiadores(car, m, zs=((.08, .62), (-.5, .05)), v=.03):
     """Brazos apoyados en el vidrio curvo: cresta de tres puntos con dos caras inclinadas."""
+    if car.fino < 2: return
     for za, zb in zs:
         V, F = [], []
         for k in range(3):
@@ -763,6 +1052,8 @@ COMPACTO = dict(
     xTf=.02, xTr=-1.36, arco_tf=.13, arco_tr=.13, zt=[(-1.4, .55), (-.5, .59), (.05, .565)], yt=[(-1.5, 1.385), (-1.0, 1.44), (-.4, 1.46), (.05, 1.41)],
     corona_r=.05)
 
+SUV = dict(COMPACTO, xTr=-1.52, arco_tr=.09, zt=[(-1.55, .575), (-.5, .60), (.05, .575)], yt=[(-1.6, 1.42), (-1.1, 1.455), (-.4, 1.465), (.05, 1.415)])
+
 PICKUP = dict(
     xN=2.55, xR=-2.47, r=.36, R=.415, ejes=(1.68, -1.52), prof=.3, achata=.97, vuelo=.03,
     fz=[0, .26, .48, .66, .78, .845], rz=[0, .30, .56, .74, .83, .868], lejos_z=(0, 3, 5),
@@ -799,6 +1090,9 @@ COMBI = dict(
     xTf=1.08, xTr=-2.20, arco_tf=.15, arco_tr=.06, zt=[(-2.25, .70), (-1.5, .73), (.6, .73), (1.1, .695)], yt=[(-2.3, 2.02), (-1.6, 2.07), (.3, 2.07), (1.1, 1.985)],
     corona_r=.10, canto=(.08, .06), comba=.03)
 
+VAN = COMBI
+COMBI = dict(VAN, zt=[(-2.25, .64), (-1.5, .665), (.6, .665), (1.1, .66)], yt=[(-2.3, 2.0), (-2.05, 2.13), (-1.6, 2.19), (.3, 2.19), (.72, 2.14), (1.1, 1.985)], canto=(.30, .12), corona_r=.09)
+
 CAMION = dict(
     xN=4.8, xR=-4.8, r=.48, R=.575, ejes=(2.95, -2.75), prof=.42, vuelo=.0, seg=12, lejos_r=(0, 1, 5), seg_lejos=3,
     fz=[0, .42, .78, 1.02, 1.13, 1.18], rz=[0, .42, .78, 1.02, 1.13, 1.18], lejos_z=(0, 3, 5),
@@ -822,9 +1116,9 @@ CAMION = dict(
 def faro_y_calavera(car, faro, calavera, df, da):
     L, F, T = car.L, car.Fr, car.T
     pf = [dict(L=L, F=F, T=T)[k](a, b) for k, a, b in faro]; zf = ('frente', 'costado', 'cofre')
-    if car.fino: car.corta(pf, df, 'metal', zf, r=.03, margen=.014)
-    car.corta(pf, df, 'faro', zf, r=.03 if car.fino else 0, inset=.036 if car.fino else 0)
-    car.corta([dict(L=L, F=F, T=T)[k](a, b) for k, a, b in calavera], da, 'calavera', ('cola', 'costado', 'cajuela'), r=.02 if car.fino else 0, margen=.012 if car.fino else 0)
+    car.corta(pf, df, 'faro', zf, r=.03 if car.fino else 0, margen=.007 if car.fino else 0)
+    if car.fino == 2: car.cuenca(zf, df)
+    car.corta([dict(L=L, F=F, T=T)[k](a, b) for k, a, b in calavera], da, 'calavera', ('cola', 'costado', 'cajuela'), r=.02 if car.fino else 0, margen=.006 if car.fino else 0)
 
 def frontal(car, pol, mat, r=.03, zona='frente', d=(1, 0, 0), **k):
     """Recorte simétrico al frente o atrás; pol en (z, y), solo la mitad derecha."""
@@ -847,11 +1141,16 @@ def vidrios_extremos(car, m, pb, md, fino):
             frontal(car, media(pol(0), .05), 'plastico', 0, zona, d); frontal(car, media(pol(.035), .045), 'vidrio', 0, zona, d)
         else: frontal(car, pol(.02), 'vidrio', 0, zona, d)
 
-def sedan(fino):
-    car = Vehiculo(fino); e = SEDAN; m = casco(car, e); L, Fr, T = car.L, car.Fr, car.T
+def sedan(fino, taxi=False):
+    car = Vehiculo(fino); e = SEDAN; m = casco(car, e, BLANCO if taxi else 'tinte')
+    if taxi:   # franjas guinda y amarilla bajo la ventana, como en los sitios de Morelia
+        franja(car, .785, .835, 'cinta', ('costado',), .035)
+        franja(car, .755, .779, 'cinta2', ('costado',), .035)
+    L, Fr, T = car.L, car.Fr, car.T
     vidrios_extremos(car, m, (.93, .90, .03, .95), (.90, .88, .06, .93), fino)
     b, t = m['base'], m['rail']
     cristales(car, m, [(.70, b(.7) + .03), (.02, t(.02) - .035), (-.45, t(-.45) - .03), (-.93, t(-.93) - .04), (-1.33, b(-1.33) + .06), (-1.25, b(-1.25) + .03)], [-.27, -1.0])
+    forra(car)
     if fino: car.junta([(1.92, 0, .60), (1.80, 0, .635), (1.45, 0, .68), (.98, 0, .69)], (0, 1, 0), ('cofre', 'frente'))
     faro_y_calavera(car, [('F', .40, .565), ('F', .43, .635), ('L', 1.60, .775), ('L', 1.66, .72), ('F', .66, .565)],
                     [('T', .40, .76), ('T', .41, .905), ('L', -1.74, .925), ('L', -1.82, .79), ('T', .62, .71)], (.8, 0, .6), (-.8, 0, .6))
@@ -871,29 +1170,41 @@ def sedan(fino):
         car.junta([(0, .97, .585), (0, .72, .57), (0, .645, .49), (0, .645, 0)], (-1, 0, 0), 'cola')
     else: frontal(car, [(0, .64), (.36, .64), (.25, .475), (0, .475)], 'plastico')
     car.refleja()
-    ruedas(car, e, .845, .185, .205)
+    habitaculo(car, m, .26, (-.20, .50, -.36), [(-1.02, .50, 0, .60, .52, (-.34, .34))], (-1.22, .96))
+    ruedas(car, e, .845, .185, .215, 'aspas' if taxi else 'rayos')
     if fino:
         matricula(car, .42, False); matricula(car, .80, True)
-        for x in (-.12, -.93): manija(car, x, .80)
+        for x in (-.12, -.93): manija(car, x, .80, mat=BLANCO if taxi else 'tinte')
         limpiadores(car, m)
         car.pieza(*tubo([(-1.95, .235, .45), (-2.13, .235, .45)], .03, 8, 'metal'), 40)
+    if taxi:   # copete del techo
+        y = car.rayo((-.25, 3, 0), (0, -1, 0))[0].y - .01
+        car.pieza(*loft([[V3((-.25 + a * k, y + h, b * k)) for a, b in ((.10, .24), (-.10, .24), (-.10, -.24), (.10, -.24))] for h, k in ((0, 1), (.10, .92), (.125, .8))], 'cinta2', (False, True)), 30)
     espejos(car, .62, .985, .77)
     return car
 
 def ruedas(car, e, z, ancho, rin, estilo='rayos', n=None):
-    for x in e['ejes']: rueda(car, x, z, e['r'], ancho, rin, estilo, n or (16 if car.fino else 7))
+    for x in e['ejes']: rueda(car, x, z, e['r'], ancho, rin, estilo, n or (6, 11, 0)[car.fino])
 
-def compacto(fino):
-    car = Vehiculo(fino); e = COMPACTO; m = casco(car, e); L, Fr, T = car.L, car.Fr, car.T
+def compacto(fino, suv=False):
+    car = Vehiculo(fino); e = SUV if suv else COMPACTO; m = casco(car, e); L, Fr, T = car.L, car.Fr, car.T
     vidrios_extremos(car, m, (.93, .90, .03, .95), (.88, .84, .08, .88), fino)
     b, t = m['base'], m['rail']
-    cristales(car, m, [(.55, b(.55) + .03), (-.06, t(-.06) - .035), (-.5, t(-.5) - .03), (-1.12, t(-1.12) - .04), (-1.36, b(-1.36) + .12), (-1.20, b(-1.2) + .03)], [-.36, -1.02])
+    cristales(car, m, [(.55, b(.55) + .03), (-.06, t(-.06) - .035), (-.5, t(-.5) - .03), (-1.12, t(-1.12) - .04), *([(-1.34, t(-1.34) - .06), (-1.50, b(-1.5) + .06)] if suv else [(-1.36, b(-1.36) + .12)]), (-1.20, b(-1.2) + .03)], [-.36, -1.02])
+    forra(car)
+    if suv:   # molduras negras de las salpicaderas y el estribo
+        for cx in e['ejes']: car.corta([(cx + .385 * math.cos(k * math.pi / 12), e['r'] + .385 * math.sin(k * math.pi / 12), 0) for k in range(24)], (0, 0, 1), 'plastico', ('costado', 'cola', 'frente'))
+        franja(car, 0, .43, 'plastico', ('costado', 'cola', 'frente'))
     if fino: car.junta([(1.66, 0, .54), (1.55, 0, .585), (1.2, 0, .64), (.82, 0, .66)], (0, 1, 0), ('cofre', 'frente'))
-    faro_y_calavera(car, [('F', .40, .60), ('F', .44, .70), ('L', 1.37, .845), ('L', 1.42, .74), ('F', .62, .575)],
+    faro_y_calavera(car, [('F', .42, .625), ('F', .42, .715), ('L', 1.42, .835), ('L', 1.44, .755), ('F', .62, .625)] if suv else [('F', .40, .60), ('F', .44, .70), ('L', 1.37, .845), ('L', 1.42, .74), ('F', .62, .575)],
                     [('T', .60, .70), ('T', .58, .97), ('L', -1.52, .985), ('L', -1.55, .82), ('T', .68, .69)], (.8, 0, .6), (-.75, 0, .66))
-    if fino:
+    if fino and suv:
+        frontal(car, media([(0, .715), (.375, .715), (.34, .53), (0, .53)], .03), 'plastico', 0)
+        for y in (.57, .615, .66): frontal(car, [(0, y), (.345, y), (.35, y + .014), (0, y + .014)], 'metal', 0)
+    elif fino:
         frontal(car, media([(0, .655), (.32, .665), (.29, .60), (0, .585)], .02), 'plastico', 0)
         frontal(car, [(0, .625), (.27, .637), (.27, .625), (0, .612)], 'metal', 0)
+    if fino:
         frontal(car, media([(0, .43), (.36, .43), (.46, .28), (0, .245)], .05), 'plastico', 0)
         car.corta([Fr(.53, .37), Fr(.62, .38), Fr(.62, .30), Fr(.53, .29)], (.85, 0, .5), 'faro', 'frente', r=.03, margen=.014)
         frontal(car, media([(0, .37), (.46, .37), (.50, .27), (0, .27)], .03), 'plastico', 0, 'cola', (-1, 0, 0))
@@ -906,14 +1217,25 @@ def compacto(fino):
         frontal(car, media([(0, .925), (.16, .925), (.16, .895), (0, .895)], .01, 1), 'metal', 0, 'cola', (-1, 0, 0))
     else: frontal(car, [(0, .43), (.36, .43), (.46, .28), (0, .245)], 'plastico')
     car.refleja()
-    ruedas(car, e, .815, .175, .195)
+    kx, ky, kz, dy = (1.19, 1.10, 1.09, .055) if suv else (1, 1, 1, 0); X, Y = lambda x: x * kx, lambda y: dy + y * ky
+    if suv:
+        car.estira(kx, ky, kz, dy, m)
+        habitaculo(car, m, .40, (-.28, .70, -.38), [(-1.16, .71, 0, .60, .54, (-.32, .32))], (-1.40, 1.13), .30)
+        ruedas(car, dict(ejes=[X(x) for x in e['ejes']], r=.355), .885, .21, .25, 'grueso')
+    else:
+        habitaculo(car, m, .27, (-.30, .53, -.34), [(-1.02, .54, 0, .56, .50, (-.3, .3))], (-1.20, .98), .27)
+        ruedas(car, e, .815, .175, .205, 'fino')
     if fino:
-        matricula(car, .50, False); matricula(car, .74, True)
-        for x in (-.22, -.93): manija(car, x, .82)
+        matricula(car, Y(.47 if suv else .50), False); matricula(car, Y(.74), True)
+        for x in (-.22, -.93): manija(car, X(x), Y(.82))
         limpiadores(car, m, ((.06, .58), (-.48, .03)))
         # tercera luz y limpiador trasero
-        p = T(0, 1.375); car.mete(*tableta([(-.13, -.012), (.13, -.012), (.12, .012), (-.12, .012)], p - V3((-.004, 0, 0)), (0, 0, 1), (0, 1, 0), V3((-1, .15, 0)).normalized(), .022, .006, 'calavera', 'plastico'), 20, 'pieza')
-    espejos(car, .50, 1.01, .745)
+        p = T(0, Y(1.375)); car.mete(*tableta([(-.13, -.012), (.13, -.012), (.12, .012), (-.12, .012)], p - V3((-.004, 0, 0)), (0, 0, 1), (0, 1, 0), V3((-1, .15, 0)).normalized(), .022, .006, 'calavera', 'plastico'), 20, 'pieza')
+        if suv:
+            for s in (1, -1):
+                q = [car.rayo((x, 4, .60 * s), (0, -1, 0))[0] for x in (.0, -.45, -.9, -1.35, -1.65)]
+                car.pieza(*tubo([q[0], *[a + V3((0, .045, 0)) for a in q[1:-1]], q[-1]], .016, 5, 'metal'), 60)
+    espejos(car, X(.50), Y(1.01), .745 * kz, 1.15 if suv else 1, 'plastico' if suv else 'tinte')
     return car
 
 def pickup(fino):
@@ -921,6 +1243,7 @@ def pickup(fino):
     vidrios_extremos(car, m, (.94, .91, .03, .95), (.84, .84, .14, .88), fino)
     b, t = m['base'], m['rail']
     cristales(car, m, [(.80, b(.8) + .035), (.24, t(.24) - .035), (-.2, t(-.2) - .035), (-.70, t(-.7) - .035), (-.76, b(-.76) + .035)], [-.03])
+    forra(car)
     if fino: car.junta([(2.43, 0, .57), (2.34, 0, .625), (2.2, 0, .69), (1.7, 0, .74), (1.06, 0, .755)], (0, 1, 0), ('cofre', 'frente'))
     faro_y_calavera(car, [('F', .47, .74), ('F', .47, .915), ('L', 2.10, .945), ('L', 2.14, .80), ('F', .70, .72)],
                     [('T', .765, .74), ('T', .765, 1.03), ('L', -2.36, 1.03), ('L', -2.36, .74)], (.8, 0, .6), (-.8, 0, .6))
@@ -944,7 +1267,8 @@ def pickup(fino):
         frontal(car, [(0, .90), (.42, .90), (.40, .745), (0, .745)], 'plastico')
         car.corta([Fr(0, .68) - V3((0, 0, .15)), Fr(0, .40) - V3((0, .06, .15)), (2.14, .40, .87), (2.14, .66, .87)], (.7, 0, .7), 'plastico', ('frente', 'costado'))
     car.refleja()
-    ruedas(car, e, .905, .22, .235, 'rayos')
+    habitaculo(car, m, .48, (.10, .72, -.38), [(-.50, .74, 0, .62, .50)], None, .28)
+    ruedas(car, e, .905, .22, .245, 'grueso')
     if fino:
         # defensa trasera con escalón
         def r(x0, z, k): return [V3((x0 + a, y, z)) for a, y in ((.10, .47 + k), (-.045, .47 + k), (-.065, .50 + k), (-.065, .60 - k), (-.05, .62 - k), (.10, .62 - k))]
@@ -971,7 +1295,7 @@ def pickup(fino):
     espejos(car, .72, 1.18, .83, 1.25, 'plastico', alto=1.25)
     return car
 
-def franja(car, y0, y1, mat, zonas):
+def franja(car, y0, y1, mat, zonas, sube=0.):
     """Franja horizontal pintada alrededor de la carrocería (se corta con dos planos)."""
     bm, zs = car.bm, {car.z(k) for k in zonas}
     for y in (y0, y1):
@@ -979,23 +1303,29 @@ def franja(car, y0, y1, mat, zonas):
         fs = bmesh.ops.triangulate(bm, faces=fs)['faces']
         g = set(fs)
         for f in fs: g.update(f.edges); g.update(f.verts)
-        bmesh.ops.bisect_plane(bm, geom=list(g), dist=2e-5, plane_co=(0, y, 0), plane_no=(0, 1, 0))
+        bmesh.ops.bisect_plane(bm, geom=list(g), dist=2e-5, plane_co=(0, y, 0), plane_no=(sube, 1, 0))
     for f in bm.faces:
-        if f[car.zona] in zs and y0 < f.calc_center_median().y < y1: f.material_index = NOMBRES.index(mat)
+        c = f.calc_center_median()
+        if f[car.zona] in zs and y0 < c.y + sube * c.x < y1: f.material_index = NOMBRES.index(mat)
     bm.normal_update(); car.arbol = None
 
 BLANCO = 'placa'   # lámina blanca fija de combi y camión: el visor solo tiñe "tinte"
 
-def combi(fino):
-    car = Vehiculo(fino); e = COMBI; m = casco(car, e, BLANCO); L, Fr, T = car.L, car.Fr, car.T
-    franja(car, .86, 1.075, 'tinte', ('costado', 'cola'))
+def combi(fino, van=False):
+    car = Vehiculo(fino); e = VAN if van else COMBI; M = 'tinte' if van else BLANCO; m = casco(car, e, M); L, Fr, T = car.L, car.Fr, car.T
+    if not van:   # franja ancha del color de la ruta entre dos hilos
+        franja(car, .86, 1.05, 'tinte', ('costado', 'cola'))
+        if fino == 2:
+            for y in (.825, 1.07): franja(car, y, y + .015, 'tinte', ('costado', 'cola'))
     vidrios_extremos(car, m, (.94, .91, .03, .90), (.84, .84, .10, .72), fino)
     b, t = m['base'], m['rail']
     arriba = lambda x: 1.80
     cristales(car, m, [(1.44, b(1.44) + .07), (.98, arriba(0)), (.62, arriba(0)), (.62, b(.6) + .05), (1.3, b(1.3) + .05)], [], poste=.0)
-    if fino:
+    if van: pass
+    elif fino:
         cristales(car, m, [(.50, b(.5) + .06), (.50, arriba(0)), (-2.10, arriba(0)), (-2.12, b(-2.1) + .06)], [-.42, -1.27], poste=.08)
     else: _lado(car, [(.50, 1.21), (.50, 1.80), (-2.1, 1.80), (-2.1, 1.21)], 'vidrio')
+    forra(car)
     if fino: car.junta([(2.27, 0, .64), (2.16, 0, .70), (1.98, 0, .755), (1.84, 0, .77)], (0, 1, 0), ('cofre', 'frente'))
     faro_y_calavera(car, [('F', .48, .72), ('F', .50, .87), ('L', 2.10, .955), ('L', 2.12, .80), ('F', .72, .69)],
                     [('T', .72, .70), ('T', .72, 1.13), ('L', -2.33, 1.13), ('L', -2.33, .70)], (.8, 0, .6), (-.8, 0, .6))
@@ -1015,6 +1345,10 @@ def combi(fino):
     else:
         frontal(car, [(0, .86), (.44, .86), (.42, .745), (0, .73)], 'plastico')
     car.refleja()
+    if van: habitaculo(car, m, .52, (.98, .90, -.40), [], None, .22, .42)
+    else: habitaculo(car, m, .52, (.98, .90, -.40), [(.02, .88, -.28, .50, .50), (-.72, .88, -.28, .50, .50), (-1.50, .88, -.28, .50, .50), (-.72, .88, .62, .2, .50), (-1.50, .88, .62, .2, .50)], None, .22)
+    if fino == 2 and not van:
+        for p in ((.02, .91, -.5), (-.72, .91, .62), (-1.50, .91, -.1)): sentado(car, *p)
     if fino:
         # puerta corrediza del lado derecho (banqueta) y su riel
         s = (0, 0, 1)
@@ -1025,12 +1359,17 @@ def combi(fino):
         p = T(0, .96); car.mete(*tableta([(-.12, -.02), (.12, -.02), (.12, .02), (-.12, .02)], p - V3((-.004, 0, 0)), (0, 0, 1), (0, 1, 0), (-1, 0, 0), .025, .008, 'plastico'), 20, 'pieza')
         limpiadores(car, m, ((.06, .66), (-.6, .02)))
     # letrero de ruta sobre el toldo, con el color de la ruta
-    y = 2.06
-    if fino:
+    y = 2.09
+    if van: pass
+    elif fino:
         def r(x, h, w): return [V3((x, a, z)) for a, z in ((y - .02, -w), (y + h - .03, -w), (y + h, -w + .04), (y + h, w - .04), (y + h - .03, w), (y - .02, w))]
-        car.pieza(*loft([r(.84, .10, .40), r(.90, .19, .45), r(1.00, .20, .46), r(1.03, .20, .46)], 'tinte'), 30)
-        car.mete(*tableta([(-.44, -.075), (.44, -.075), (.44, .075), (-.44, .075)], (1.028, y + .10, 0), (0, 0, 1), (0, 1, 0), (1, 0, 0), .012, .01, 'faro', 'tinte'), 20, 'pieza')
+        car.pieza(*loft([r(.84, .06, .40), r(.90, .145, .43), r(1.00, .155, .44), r(1.03, .155, .44)], 'tinte'), 30)
+        car.mete(*tableta([(-.42, -.06), (.42, -.06), (.42, .06), (-.42, .06)], (1.028, y + .072, 0), (0, 0, 1), (0, 1, 0), (1, 0, 0), .012, .01, 'faro', 'tinte'), 20, 'pieza')
     else: car.pieza(*loft([[V3((x, a, z)) for a, z in ((y, -.46), (y + .2, -.46), (y + .2, .46), (y, .46))] for x in (.86, 1.03)], 'tinte', mats=['tinte']), 20)
+    if van and fino == 2:   # tableros hundidos de la caja
+        for s in (1, -1):
+            for a, b_ in ((.34, -.34), (-.50, -1.26), (-1.40, -2.08)):
+                car.junta([(a, 1.28, 0), (a, 1.80, 0), (b_, 1.80, 0), (b_, 1.28, 0), (a, 1.28, 0)], (0, 0, s), 'cabina')
     ruedas(car, e, .895, .20, .215, 'acero')
     espejos(car, 1.40, 1.33, .86, 1.2, 'plastico', brazo=.09, alto=1.6)
     return car
@@ -1088,6 +1427,13 @@ def camion(fino):
         for p, q in ((a - .04, c + .025), (c - .025, b + .04)):
             car.corta([(p, 1.02, 0), (q, 1.02, 0), (q, 2.30, 0), (p, 2.30, 0)], (0, 0, 1), 'vidrio', z, r=.03, n=1)
             car.corta([(p, .46, 0), (q, .46, 0), (q, .94, 0), (p, .94, 0)], (0, 0, 1), 'vidrio', z, r=.03, n=1)
+    forra(car)
+    filas = [2.55 - .80 * i for i in range(9)]
+    habitaculo(car, m, .86, (3.55, 1.36, -.72), [(x, 1.34, z, .43, .62) for x in filas for z in (-.72, .72) if z < 0 or not -1.9 < x < .1], None, .40)
+    if fino == 2:
+        for i, x in enumerate(filas):
+            if i in (0, 2, 3, 6): sentado(car, x, 1.37, -.72 - .2 * (-1) ** i)
+            if i in (1, 7): sentado(car, x, 1.37, .8)
     if fino:
         s = (0, 0, 1)
         for d in (s, (0, 0, -1)):
@@ -1111,7 +1457,7 @@ def camion(fino):
         car.pieza(*tubo([(-4.4, .36, -.7), (-4.78, .34, -.7)], .05, 8, 'metal'), 40)
     else:
         V, F = loft([[V3((x, y, z)) for x, z in ((.35, -.67), (.35, .67), (-1.55, .67), (-1.55, -.67))] for y in (2.9, 3.13)], BLANCO, (False, True)); car.pieza(V, F, 20)
-    ruedas(car, e, 1.185, .28, .30, 'acero', 20 if fino else 7)
+    ruedas(car, e, 1.185, .28, .30, 'acero', None)
     # espejos de brazo, por delante del parabrisas
     if fino:
         for s in (1, -1):
@@ -1125,6 +1471,103 @@ def camion(fino):
         for s in (1, -1): car.mete([V3((p.x, p.y, p.z * s)) for p in V] + [V3((p.x - .01, p.y, p.z * s)) for p in V], [([0, 1, 2, 3], 'plastico'), ([7, 6, 5, 4], 'plastico')], 20, 'pieza')
     return car
 
+def vocho(fino):
+    """Sedán de motor trasero de los sesenta: cuerpo torneado, cabina de burbuja, cuatro salpicaderas sueltas y estribos."""
+    car = Vehiculo(fino); X, Y, Z = V3((1, 0, 0)), V3((0, 1, 0)), V3((0, 0, 1)); na = (8, 16, 36)[fino]; r, ejes = .315, (1.20, -1.20)
+    est = [(1.80, .14, .42, .66), (1.74, .32, .37, .765), (1.60, .43, .33, .85), (1.35, .48, .30, .905), (1.0, .55, .29, .925), (.66, .60, .28, .918), (.0, .655, .28, .90), (-.6, .655, .28, .905), (-1.0, .62, .29, .90), (-1.3, .56, .31, .855), (-1.55, .48, .34, .755), (-1.75, .36, .38, .62), (-1.84, .18, .42, .52)]
+    cw, cb, ct = (curva([(q[0], q[k]) for q in est]) for k in (1, 2, 3))
+    xs = [q[0] for q in est] if fino < 2 else [1.80, 1.775, 1.74, 1.68, 1.60, 1.48, 1.35, 1.18, 1.0, .83, .66, .35, .0, -.3, -.6, -.8, -1.0, -1.15, -1.3, -1.43, -1.55, -1.66, -1.75, -1.805, -1.84]
+    if not fino: xs = [1.80, 1.60, 1.0, .0, -1.0, -1.55, -1.84]
+    def cuerpo(x):
+        a, b, w = cb(x), ct(x), cw(x)
+        if not fino: # ocho lados de elipse adelgazan los hombros y la cabina queda en el aire
+            d = [(.82 * w, a), (w, a + .35 * (b - a)), (.98 * w, a + .84 * (b - a)), (.78 * w, b)]; return [V3((x, y, z)) for z, y in d] + [V3((x, y, -z)) for z, y in d[::-1]]
+        return aro((x, (a + b) / 2, 0), Z, Y, w, (b - a) / 2, na, 3., .5)
+    V, F = loft([cuerpo(x) for x in xs], 'tinte'); car.pieza(V, F, 50, 'costado')
+    # cabina: plantas de la ventana al techo
+    pl = [(.875, .68, -1.20, .625), (.98, .605, -1.155, .612), (1.10, .52, -1.08, .588), (1.22, .42, -.97, .552), (1.33, .29, -.80, .495), (1.41, .12, -.60, .40), (1.455, -.06, -.42, .27), (1.475, -.19, -.30, .10)]
+    if not fino: pl = [pl[i] for i in (0, 2, 4, 6)]
+    def planta(y, a, b, w, k=na): return aro(((a + b) / 2, y, 0), X, Z, (a - b) / 2, w, k, 2.7, .5)
+    V, F = loft([planta(*q) for q in pl], 'tinte', (False, True)); car.pieza(V, F, 50, 'cabina')
+    wz = curva([(q[0], q[3]) for q in pl])
+    for s in (1, -1):
+        d = (0, 0, s); v1 = [(.44, .935), (.285, 1.27), (-.20, 1.315), (-.20, .935)]; v2 = [(-.27, .935), (-.27, 1.315), (-.56, 1.27), (-.80, 1.06), (-.80, .945)]
+        for v in ((v1, v2) if fino else ([(.42, .95), (.28, 1.29), (-.52, 1.29), (-.76, 1.05), (-.74, .95)],)):
+            car.corta([(x, y, 0) for x, y in v], d, 'vidrio', 'cabina', r=.05 if fino else 0, margen=.018 if fino else 0)
+    for d, v in (((1, 0, 0), [(.47, .955), (.43, 1.27), (.20, 1.30)]), ((-1, 0, 0), [(.36, 1.00), (.32, 1.24), (.15, 1.27)])):
+        car.corta([(0, y, z * s) for z, y in v for s in (1, -1)], d, 'vidrio', 'cabina', r=.06 if fino else 0, margen=.018 if fino else 0)
+    forra(car)
+    s = (0, 0, 1)
+    for s in ((0, 0, 1), (0, 0, -1)): car.junta([(.53, .93, 0), (.55, .70, 0), (.50, .36, 0), (-.235, .36, 0), (-.235, .93, 0)], s, 'costado')
+    car.junta([(1.70, 0, .22), (1.45, 0, .33), (1.05, 0, .40), (.74, 0, .42)], (0, 1, 0), 'costado'); car.junta([(1.70, 0, -.22), (1.45, 0, -.33), (1.05, 0, -.40), (.74, 0, -.42)], (0, 1, 0), 'costado')
+    car.junta([(0, .84, .30), (0, .60, .33), (0, .47, .20), (0, .47, -.20), (0, .60, -.33), (0, .84, -.30), (0, .84, .30)], (-1, 0, 0), 'costado')
+    # salpicaderas: bóveda sobre cada rueda que baja por delante y por detrás
+    nt, nv = ((4, 2), (8, 3), (20, 8))[fino]
+    for cx, sg in ((1.20, 1), (-1.20, -1)):
+        G = []
+        for i in range(nt + 1):
+            a = math.radians((-6 if sg > 0 else -16) + (202 if sg > 0 else 202) * i / nt); c, si = math.cos(a), math.sin(a); fuera = max(0, c * sg); largo = 1 + .40 * fuera + .10 * max(0, -c * sg)
+            fila = []
+            for j in range(nv + 1):
+                u = math.pi / 2 * j / nv; R = .375 + .135 * math.cos(u) ** .8 * (1 if si > 0 else .6)
+                fila.append(V3((cx + R * c * largo, r + .01 + R * si, .27 + .495 * math.sin(u) ** .8 * (1 - .13 * fuera))))
+            G.append(fila)
+        V = [p for f in G for p in f]; m1 = nv + 1
+        for lado in (1, -1):
+            W = [V3((p.x, p.y, p.z * lado)) for p in V]; F = []
+            for i in range(nt):
+                for j in range(nv):
+                    f = [i * m1 + j, (i + 1) * m1 + j, (i + 1) * m1 + j + 1, i * m1 + j + 1]; q = (W[f[1]] - W[f[0]]).cross(W[f[2]] - W[f[1]]); h = sum((W[k] for k in f), V3((0, 0, 0))) / 4 - V3((cx, r, .38 * lado))
+                    F.append((f if q.dot(h) > 0 else f[::-1], 'tinte'))
+            car.mete(W, F, 60, 'pieza')
+            # el hueco, visto desde fuera
+            n0 = len(W); B = [W[i * m1 + nv] for i in range(nt + 1)]; H = [V3((cx + (p.x - cx) * .99, p.y, .42 * lado)) for p in B]; F = [([i, i + 1, nt + 1 + i + 1, nt + 1 + i], 'interior') for i in range(nt)] + [([nt + 1 + i for i in range(nt + 1)], 'interior')] if fino == 2 else [(list(range(nt + 1)), 'interior')]
+            W2 = B + H; G2 = []
+            for f, k in F:
+                q = sum((W2[f[i - 1]].cross(W2[f[i]]) for i in range(len(f))), V3((0, 0, 0))); h = V3((cx, r, .7 * lado)) - sum((W2[i] for i in f), V3((0, 0, 0))) / len(f); G2.append((f if q.dot(h) > 0 else f[::-1], k))
+            car.mete(W2, G2, 40, 'pieza')
+    nl = (4, 10, 20)[fino]
+    for s in (1, -1):
+        # faro redondo parado sobre la salpicadera
+        d = V3((1, .18, 0)).normalized(); u, w = Z, d.cross(Z); o = V3((1.70, .645, .575 * s)); A = lambda k, a: aro(o + d * k, u, w, a, a, nl)
+        if not fino:
+            car.pieza(*loft([A(-.03, .11), A(.035, .07)], 'faro', (False, True)), 60)
+            o = V3((-1.68, .60, .60 * s)); car.pieza(*loft([aro(o, Z, Y, .06, .09, 4), aro(o - X * .03, Z, Y, .04, .07, 4)], 'calavera', (False, False)), 60)
+            car.pieza(*loft([[V3((x, y, z * s)) for y, z in ((.255, .46), (.30, .46), (.30, .755), (.255, .755))] for x in (-.8, .8)], 'plastico', (False, False)), 20)
+            continue
+        car.pieza(*loft([A(-.16, .085), A(-.03, .112), A(.0, .108), A(.012, .096)] + ([A(.0, .090), A(-.06, .05)] if fino == 2 else []), 'tinte', (False, fino == 2), ['tinte', 'tinte', 'metal', 'fondo', 'fondo'][:5 if fino == 2 else 3]), 50)
+        if fino == 2:
+            V = A(.006, .096) + A(.032, .06) + [o + d * .04]; k = nl; F = [([i, (i + 1) % k, k + (i + 1) % k, k + i], 'mica') for i in range(k)] + [([k + i, k + (i + 1) % k, 2 * k], 'mica') for i in range(k)]; car.pieza(V, F, 60)
+            car.pieza(*loft([A(-.05, .03), A(-.02, .026), A(-.01, .012)], 'faro', (False, True)), 60)
+        else: car.pieza(*loft([A(.008, .094), A(.03, .05)], 'faro', (False, True)), 60)
+        d = V3((-1, .25, 0)).normalized(); w = d.cross(Z); o = V3((-1.70, .62, .60 * s)); A = lambda k, a: aro(o + d * k, Z, w, a * .62, a, nl)
+        car.pieza(*loft([A(-.12, .10), A(.0, .10), A(.005, .088), A(.03, .06)], 'metal', (False, True), ['tinte', 'metal', 'calavera']), 50)
+        car.pieza(*bloque(-.80, .80, .255, .30, *sorted((.46 * s, .755 * s)), .012, 'plastico'), 40)
+        if fino: manija(car, -.16, .83, (s,), 'metal')
+        # bajo el cuerpo y entre salpicaderas
+    for x, g in ((1.95, 1), (-1.94, -1)):
+        pts = [(x, .40, -.74), (x, .40, .74)] if not fino else [(x - .10 * g, .40, -.74), (x - .015 * g, .41, -.60), (x, .41, -.3), (x, .41, .3), (x - .015 * g, .41, .60), (x - .10 * g, .40, .74)]
+        car.pieza(*loft([aro(p, X, Y, .022, .05, (4, 4, 10)[fino], 2.5, .5) for p in pts], 'metal', (fino > 0,) * 2), 60)
+        if fino:
+            for s in (1, -1): car.pieza(*tubo([(x - .2 * g, .42, .34 * s), (x - .01 * g, .42, .34 * s)], .022, 6 if fino == 2 else 4, 'metal', (fino == 2,) * 2), 60)
+    if fino:
+        car.pieza(*tubo([(1.55, .815, 0), (1.2, .880, 0), (.8, .903, 0)], [.006, .010, .006], 5, 'metal'), 60)
+        matricula(car, .47, False, 2.0); matricula(car, .58, True, -1.875)
+        for s in (.16, -.16): car.pieza(*tubo([(-1.7, .33, s), (-1.97, .325, s)], .020, 8, 'metal'), 50)
+        for s in (1, -1):
+            car.pieza(*loft([aro((.47, .99, .71 * s), Z, Y, .06, .06, 12), aro((.50, .99, .71 * s), Z, Y, .045, .045, 12)], 'metal'), 50)
+            car.pieza(*tubo([(.47, .88, .60 * s), (.485, .965, .69 * s)], .009, 4, 'metal'), 50)
+        for za, zb in ((.03, .34), (-.36, -.05)):
+            p, n = car.rayo((9, .945, za), (-1, 0, 0)); q, k = car.rayo((9, .965, zb), (-1, 0, 0)); car.pieza(*tubo([p + n * .01, q + k * .01], .006, 4, 'plastico'), 50)
+    if fino == 2:
+        fr = [p for p in aro(((pl[0][1] + pl[0][2]) / 2, .875, 0), X, Z, (pl[0][1] - pl[0][2]) / 2, pl[0][3], 72, 2.7) if p.z >= -1e-6]
+        de = lambda g: [[V3((p.x * .95, .85, p.z * .84)), V3((g * .4 - .3, 1.3, p.z * .7))] for p in sorted((V3(q) for q in fr if (q.x + .26) * g > .12), key=lambda p: p.z)]
+        lado = sorted((V3((p.x * .96, .825, p.z * .93)) for p in fr if p.z > .30), key=lambda p: -p.x)
+        m = dict(orilla=lado, pf=de(1), pr=de(-1), base=lambda x: .825)
+        habitaculo(car, m, .33, (-.16, .52, -.30), [(-.62, .50, 0, .46, .40)], (-.92, .86), .16)
+    for x in ejes: rueda(car, x, .735, r, .155, .205, 'acero', 9 if fino else 5)
+    return car
+
 # ---------------------------------------------------------------- motoneta con conductor
 
 # casco integral: altura, medio ancho, frente y nuca respecto al centro de la cabeza
@@ -1133,11 +1576,12 @@ CASCO = [(1.405, .075, .115, -.085), (1.43, .10, .150, -.115), (1.475, .115, .16
 
 def moto(fino):
     car = Vehiculo(fino); X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
-    n = 10 if fino else 5
+    n = (5, 7, 12)[fino]
     def ambos(V, F, ang=50): car.pieza(V, F, ang, espejo=True)
     r = .262
+    nacen = len(car.bm.faces)
     # ruedas completas: se ven por los dos lados
-    ns = 16 if fino else 8
+    ns = (7, 11, 24)[fino]
     for x in (.665, -.625):
         def an(rr, z): return [V3((x + rr * math.cos(2 * math.pi * (i + .5) / ns), r + rr * math.sin(2 * math.pi * (i + .5) / ns), z)) for i in range(ns)]
         if fino:
@@ -1164,6 +1608,8 @@ def moto(fino):
                 car.mete(A, B, 20, 'pieza')
         else:
             V, F = loft([an(.16, -.045), an(r, -.045), an(r, .045), an(.16, .045)], 'llanta'); F[-2:] = [(f, 'metal') for f, _ in F[-2:]]; car.pieza(V, F, 30)
+    car.bm.faces.ensure_lookup_table()
+    for f in car.bm.faces[nacen:]: f[car.zona] = car.z('rueda')
     # salpicadera delantera (arco sobre la llanta)
     m = 7 if fino else 3
     aros = []
@@ -1221,17 +1667,18 @@ def moto(fino):
         car.pieza(*tubo([(.32, 1.02, -.33), (.32, 1.02, .33)], .018, 3, 'plastico', (False, False)), 60)
         V = [V3((-.95, y, z)) for y, z in ((.50, -.08), (.62, -.08), (.62, .08), (.50, .08))]; q = (V[1] - V[0]).cross(V[2] - V[0]); f = [0, 1, 2, 3]; car.mete(V, [(f if q.x < 0 else f[::-1], 'placa')])
     # conductor
-    k = 8 if fino else 4
+    nacen = len(car.bm.faces)
+    k = (4, 6, 9)[fino]
     # piernas: cadera, rodilla, tobillo
     mus = [(-.27, .80, .085), (-.10, .835, .115), (.14, .825, .145), (.205, .795, .15)]
     esp = [(.205, .795, .15), (.21, .70, .145), (.155, .52, .125), (.125, .40, .115)]
     if fino:
         ambos(*tubo([*mus, (.215, .74, .148), *esp[2:]], [.085, .085, .066, .066, .062, .054, .045], k, 'pantalon'), 70)
         # zapatos
-        ambos(*loft([aro((x, y, .12), Z, Y, w, h, 8, 2.8, .5) for x, y, w, h in ((.075, .365, .03, .035), (.10, .37, .042, .045), (.20, .362, .046, .037), (.29, .35, .043, .025), (.325, .345, .022, .015))], 'plastico'), 50)
+        ambos(*loft([aro((x, y, .12), Z, Y, w, h, 8, 2.8, .5) for x, y, w, h in ((.075, .365, .03, .035), (.10, .37, .042, .045), (.20, .362, .046, .037), (.29, .35, .043, .025), (.325, .345, .022, .015))], 'pelo'), 50)
         # torso: cadera, cintura, pecho, hombros
         tor = [(-.27, .765, .135, .10), (-.27, .86, .165, .118), (-.255, 1.0, .155, .105), (-.225, 1.15, .175, .115), (-.195, 1.27, .185, .105), (-.175, 1.335, .13, .08), (-.165, 1.365, .065, .06)]
-        A = [aro((x, y, 0), Z, V3((1, -.15, 0)).normalized(), w, d, 12, 2.3, .5) for x, y, w, d in tor]
+        A = [aro((x, y, 0), Z, V3((1, -.15, 0)).normalized(), w, d, (0, 8, 14)[fino], 2.3, .5) for x, y, w, d in tor]
         car.pieza(*loft(A, 'ropa', mats=['pantalon'] + ['ropa'] * 5), 60)
         # brazos: hombro, codo, muñeca, mano
         ambos(*tubo([(-.19, 1.30, .09), (-.19, 1.295, .15), (-.178, 1.25, .195), (-.075, 1.10, .262), (-.035, 1.06, .275), (.09, 1.045, .275), (.20, 1.035, .275)], [.045, .058, .058, .05, .048, .043, .036], 7, 'ropa', (False, True)), 80)
@@ -1239,19 +1686,21 @@ def moto(fino):
         car.pieza(*tubo([(-.17, 1.33, 0), (-.145, 1.44, 0)], .055, 8, 'piel', (False, False)), 60)
         # cara y casco abierto de la motoneta con mica
         cx, cy = -.115, 1.53
-        V, F = loft([aro((cx + (a + b) / 2, y, 0), Z, X, w, (a - b) / 2, 14, 2.15, .5) for y, w, a, b in CASCO], 'tinte')
-        F = [(f, 'vidrio' if j // 14 in (3, 4) and j % 14 in (1, 2, 3, 4) else k_) for j, (f, k_) in enumerate(F)]
+        V, F = loft([aro((cx + (a + b) / 2, y, 0), Z, X, w, (a - b) / 2, 14, 2.15, .5) for y, w, a, b in CASCO], 'casco')
+        F = [(f, 'pelo' if j // 14 in (3, 4) and j % 14 in (1, 2, 3, 4) else k_) for j, (f, k_) in enumerate(F)]
         car.pieza(V, F, 60)
     else:
         ambos(*tubo([mus[0], mus[3], esp[3]], [.085, .068, .05], 4, 'pantalon', (False, False)), 70)
-        ambos(*loft([[V3((x, y, z)) for y, z in ((.33, .08), (.40, .08), (.40, .16), (.33, .16))] for x in (.07, .32)], 'plastico', (False, True)), 30)
+        ambos(*loft([[V3((x, y, z)) for y, z in ((.33, .08), (.40, .08), (.40, .16), (.33, .16))] for x in (.07, .32)], 'pelo', (False, True)), 30)
         car.pieza(*loft([aro((x, y, 0), Z, X, w, d, 6, 2.3, .5) for x, y, w, d in ((-.27, .80, .16, .11), (-.225, 1.17, .175, .11), (-.17, 1.36, .07, .06))], 'ropa'), 60)
         ambos(*tubo([(-.185, 1.28, .18), (-.05, 1.07, .275), (.30, 1.03, .275)], [.06, .05, .035], 3, 'ropa', (False, True)), 70)
         car.pieza(*tubo([(-.17, 1.33, 0), (-.145, 1.44, 0)], .055, 3, 'piel', (False, False)), 70)
         aros = [aro((-.127, 1.53 + .145 * math.sin(math.radians(a)), 0), Z, X, .125 * math.cos(math.radians(a)) ** .8, .15 * math.cos(math.radians(a)) ** .8, 7, 2.1, 0) for a in (-60, -22, 24, 62)]
-        V, F = loft(aros, 'tinte')
-        F = [(f, 'vidrio' if sum(V[i].x for i in f) / len(f) + .115 > .06 and abs(sum(V[i].y for i in f) / len(f) - 1.53) < .03 else k_) for f, k_ in F]
+        V, F = loft(aros, 'casco')
+        F = [(f, 'pelo' if sum(V[i].x for i in f) / len(f) + .115 > .06 and abs(sum(V[i].y for i in f) / len(f) - 1.53) < .03 else k_) for f, k_ in F]
         car.pieza(V, F, 60)
+    car.bm.faces.ensure_lookup_table()
+    for f in car.bm.faces[nacen:]: f[car.zona] = car.z('persona')
     return car
 
 # ---------------------------------------------------------------- salida
@@ -1259,21 +1708,21 @@ def moto(fino):
 def principal():
     args = [a for a in sys.argv[sys.argv.index('--') + 1:] if a[0] != '-'] if '--' in sys.argv else []
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    hacer = dict(sedan=sedan, compacto=compacto, pickup=pickup, combi=combi, camion=camion, moto=moto)
+    hacer = dict(sedan=sedan, compacto=compacto, pickup=pickup, combi=combi, camion=camion, moto=moto, suv=lambda n: compacto(n, True), van=lambda n: combi(n, True), taxi=lambda n: sedan(n, True), vocho=vocho)
     malo = False
     for nombre, f in hacer.items():
         alto = None
         if args and nombre not in args: continue
-        for suf, fino, tope in (('', True, TOPES[nombre]), ('_lejos', False, 450)):
+        for suf, fino in (('', 2), ('_medio', 1), ('_lejos', 0)):
+            tope = TOPES[fino]
             o = f(fino).objeto(nombre + suf, LARGOS[nombre], tope, alto); alto = o.dimensions.z; n = len(o.data.polygons)
             print(f'>> {nombre + suf}: {n} triángulos (tope {tope})' + ('  EXCEDE' if n > tope else ''))
             malo |= n > tope
     glb = os.path.join(AQUI, 'autos.glb' if not args else 'parcial.glb')
     bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', export_yup=True, export_texcoords=False, export_normals=True,
-                              export_materials='EXPORT', export_animations=False, export_skins=False, export_morph=False)
+                              export_materials='EXPORT', export_vertex_color='NAME', export_vertex_color_name='dato', export_animations=False, export_skins=False, export_morph=False)
     if not args:
-        # -vpf deja las posiciones en flotante: sin ella gltfpack mete una escala en cada nodo y dejaría de ser identidad
-        subprocess.run([os.path.expanduser('~/herramientas-3d/bin/gltfpack'), '-i', glb, '-o', glb.replace('.glb', '-web.glb'), '-cc', '-kn', '-km', '-vpf', '-vp', '16'], check=True)
+        subprocess.run([os.path.expanduser('~/herramientas-3d/bin/gltfpack'), '-i', glb, '-o', glb.replace('.glb', '-web.glb'), '-cc', '-kn', '-km', '-kv', '-vp', '14'], check=True)
     if malo: raise SystemExit('hay piezas sobre el tope de triángulos')
 
 principal()

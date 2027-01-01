@@ -1,7 +1,9 @@
 import * as THREE from 'three'
+import { Uso } from '../cristal'
 import { azar } from '../datos'
-import { palma } from '../oriente'
+import { farola } from '../modelo'
 import { lados, type Lienzo, type Punto } from '../palacios'
+import { Claro } from '../vanos'
 import { cuerpo, type Clase, type Obra, type Taller } from './taller'
 
 /** Mercados, plazas y tiendas grandes. Los letreros de marca van como placas lisas de su color: aquí no hay logotipos. */
@@ -56,12 +58,6 @@ function columnas(l: Lienzo, en: number[], r: number, y0: number, y1: number, f:
   for (const a of en) l.pon(new THREE.CylinderGeometry(r, r, y1 - y0, 10, 1, true), color, a, (y0 + y1) / 2, f)
 }
 const reparte = (a0: number, a1: number, n: number) => rango(n + 1).map(i => a0 + (a1 - a0) * i / n)
-function cipres(t: Taller, [x, n]: Punto, h: number) {
-  const g = new THREE.LatheGeometry([[0.34, 0], [0.5, 0.08], [0.55, 0.35], [0.52, 0.72], [0.34, 0.92], [0.04, 1]].map(([r, y]) => new THREE.Vector2(r, y * h)), 8), p = g.attributes.position
-  for (const i of rango(p.count)) { const k = 1 + 0.16 * Math.sin(p.getY(i) * 5 + p.getX(i) * 9 + x) * Math.cos(p.getZ(i) * 7 + x); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k) }
-  g.computeVertexNormals()
-  t.liso.add(g, ['#7f9268', '#76895f', '#8a9b6c'][Math.abs(Math.round(x)) % 3], x, t.suelo(x, n) - 0.05, -n)
-}
 /** Hoja o pétalo plano sobre un muro. */
 function hoja(l: Lienzo, w: number, largo: number, c: string, a: number, y: number, giro: number, f: number, n = 12) {
   const p = rango(n + 1).map(i => { const u = i / n * Math.PI * 2; return new THREE.Vector2(Math.cos(u) * largo / 2, Math.sin(u) * w / 2 * (1 - 0.35 * Math.cos(u))) })
@@ -171,7 +167,7 @@ function sanJuan(t: Taller) {
     l.bloque(0, G, y - 2, y + h, -fondo, 0, VERDE)
     for (const i of rango(c)) {
       const a = (i + 0.5) * G / c, abierto = i % 4 !== 3
-      l.bloque(a - 1.35, a + 1.35, y + 0.9, y + 2.6, 0, 0.05, abierto ? '#2b2a28' : '#5b8a72')
+      if (abierto) l.claro(Claro.local, a, y + 0.9, 2.7, 1.7, 0.05); else l.bloque(a - 1.35, a + 1.35, y + 0.9, y + 2.6, 0, 0.05, '#5b8a72')
       if (abierto) l.bloque(a - 1.35, a + 1.35, y + 0.45, y + 1.25, 0, 0.9, FRUTA[(i * 5 + niveles) % 6])
     }
     perfil(l, [[0, y + 2.75], [2.1, y + 2.35], [2.1, y + 2.45], [0, y + 2.87]], 0, G, '#5d9478')
@@ -180,7 +176,7 @@ function sanJuan(t: Taller) {
   }
   puestos([882, 366.6], [881.8, 355.6], 6, 1, '#9aa09e'); puestos([881.5, 339.6], [881.4, 331.4], 6, 1, '#a97a68'); puestos([853.8, 329.2], [853.3, 302], 14.6, 2, '#a97a68')
   const s = t.lienzo('liso', [[868.4, 329], [854.2, 329.3]]), y = t.suelo(854, 329)
-  for (const a of [2.6, 7, 11.4]) s.bloque(a - 1.8, a + 1.8, y + 0.4, y + 1.2, 0, 0.9, FRUTA[Math.round(a) % 6]).bloque(a - 1.8, a + 1.8, y + 1.2, y + 2.5, 0, 0.05, '#2b2a28')
+  for (const a of [2.6, 7, 11.4]) s.bloque(a - 1.8, a + 1.8, y + 0.4, y + 1.2, 0, 0.9, FRUTA[Math.round(a) % 6]).hueco(a - 1.8, a + 1.8, y + 1.2, y + 2.5, 0.05, '#5b4232', Claro.local)
   perfil(s, [[0, y + 2.75], [2, y + 2.35], [2, y + 2.45], [0, y + 2.87]], 0, s.largo, '#5d9478')
 }
 
@@ -433,7 +429,7 @@ function sorianaMuniz(t: Taller) {
   pilares(l, e, 0.95, b, b + 3.7, -0.95, -0.02, '#eff1f3')
   t.lienzo('vidrio', F).bloque(76, 92, b + 0.1, b + 3.1, -4.36, -4.28, CRISTAL)
   for (const i of rango(n)) if (i % 4 === 1 && i < 15) l.bloque(e[i] + 1.2, e[i + 1] - 1.2, b + 0.1, b + 2.6, -4.36, -4.3, '#5b6066')
-  for (const a of e) cipres(t, en(l, a, 1.15), 4.1 + Math.abs(Math.sin(a * 7)) * 1.1)
+  for (const a of e) t.cipres(...en(l, a, 1.15), 4.1 + Math.abs(Math.sin(a * 7)) * 1.1, 0.58)
   // Placas lisas donde van los letreros
   silueta(l, [[76.4, b + 4.1], [88.2, b + 4.1], [88.7, b + 7.6], [76.9, b + 7.6]], 0, 0.3, '#fbfcfb'); silueta(l, [[76.8, b + 4.3], [87.9, b + 4.3], [88.3, b + 7.4], [77.2, b + 7.4]], 0.3, 0.55, '#4f8463')
   l.bloque(90.2, 94.2, b + 4.1, b + 4.9, 0, 0.3, '#c0333d').pon(new THREE.CylinderGeometry(1.1, 1.1, 0.3, 14).rotateX(Math.PI / 2), '#b9cf3c', 92.2, b + 6.4, 0.15)
@@ -501,7 +497,7 @@ function plazaFiesta(t: Taller) {
     for (const a of reparte(0, G, Math.round(G / 9))) k.bloque(Math.max(0, a - 0.35), Math.min(G, a + 0.35), b - 3, T - 2, 0, 0.2, '#fafaf7')
   }
   const k = t.lienzo('liso', [[1349.2, -2297], [1419.5, -2292]]); cubierta(k, T, 8, 66, -66, -8, 6); equipos(k, T, [12, -10], [34, -12], [60, -12], [84, -30], [30, -58])
-  for (const [i, [x, n]] of [...rango(2).map(i => en(w, 14 + i * 24, 6)), ...[8, 26, 44, 82].map(a => en(l, a, 8.6))].entries()) palma(t.liso, x, t.suelo(x, n), -n, 7 + i % 3)
+  for (const [i, [x, n]] of [...rango(2).map(i => en(w, 14 + i * 24, 6)), ...[8, 26, 44, 82].map(a => en(l, a, 8.6))].entries()) t.palma(x, n, 7 + i % 3)
 }
 
 function servis(t: Taller) {
@@ -545,7 +541,7 @@ function servis(t: Taller) {
   luneta(g, m, b + 7.1, 1.4, 1.4, Z + 0.14, '#3a474c'); g.bloque(m - 1.4, m + 1.4, b + 5.7, b + 7.1, Z + 0.05, Z + 0.14, '#3a474c')
   for (const [a, y] of [[m - 8.9, 5.3], [m + 10, 6.2]]) h.pon(new THREE.CircleGeometry(0.62, 18), '#e0408f', a, b + y, Z + 0.1).pon(new THREE.CircleGeometry(0.46, 18), '#2b3238', a, b + y, Z + 0.13)
   h.bloque(m - 3.4, m + 3.4, b + 4.35, b + 4.65, 0.05, Z + 0.1, '#e8dcd6').bloque(m - 2.6, m + 2.6, b + 4.85, b + 5.15, 0.05, Z + 0.1, '#e8dcd6')
-  h.bloque(m - 6, m + 6, b - 1, b + 3.8, 0.1, 0.27, '#2c2a30'); h.bloque(m - 6.3, m + 6.3, b + 3.8, b + 4.05, 0, 0.5, '#f4f4f2')
+  h.hueco(m - 6, m + 6, b, b + 3.8, 0.27, '#2c2a30', Claro.aparador); h.bloque(m - 6.3, m + 6.3, b + 3.8, b + 4.05, 0, 0.5, '#f4f4f2')
   for (const a of [m - 6.15, m - 2, m + 2, m + 6.15]) h.bloque(a - 0.2, a + 0.2, b - 1, b + 3.8, 0.1, 0.5, '#f4f4f2')
   // Anexos bajos, blanco y lila, con pórticos de losa plana
   for (const [a0, a1, c] of [[0, 10.5, '#f4f4f2'], [B - 10, B, '#b79bd0']] as [number, number, string][]) {
@@ -560,7 +556,7 @@ function servis(t: Taller) {
 function ventana(t: Taller, q: Lado, a: number, y: number, w: number, h: number, marco: string, hoja: string) {
   const c = t.lienzo('cantera', q), l = t.lienzo('liso', q)
   c.bloque(a - w / 2 - 0.27, a + w / 2 + 0.27, y - 0.24, y + h + 0.27, 0, 0.1, marco)
-  l.bloque(a - w / 2, a + w / 2, y, y + h, 0.1, 0.13, hoja).bloque(a - 0.035, a + 0.035, y, y + h, 0.13, 0.17, '#5d5653')
+  l.claro(Claro.ventana, a, y, w, h, 0.13, hoja)
 }
 
 function nicolasBravo(t: Taller) {
@@ -572,12 +568,12 @@ function nicolasBravo(t: Taller) {
   k.bloque(0, L, b - 5, b + 0.1, -fondo - 0.4, 0.12, '#8f857f')
   for (const i of rango(n)) {
     const a = m + (i + 0.5) * w
-    ventana(t, E, a, P1 + 1.35, 1.1, 1.75, CANTERA, NEGRO)
-    k.bloque(a - 1.05, a + 1.05, b + 0.1, b + 3.05, -fondo + 0.05, -fondo + 0.17, CANTERA); e.bloque(a - 0.75, a + 0.75, b + 0.1, b + 2.75, -fondo + 0.17, -fondo + 0.22, NEGRO)
+    ventana(t, E, a, P1 + 1.35, 1.1, 1.75, CANTERA, '#5b4232')
+    k.bloque(a - 1.05, a + 1.05, b + 0.1, b + 3.05, -fondo + 0.05, -fondo + 0.17, CANTERA); e.hueco(a - 0.75, a + 0.75, b + 0.1, b + 2.75, -fondo + 0.22, '#5b4232', Claro.puerta)
     if (i) { const x = m + i * w; e.bloque(x - 0.32, x + 0.32, b + 0.1, P1 - 0.45, -0.72, -0.08, TERRACOTA).bloque(x - 0.44, x + 0.44, b + 0.1, b + 0.7, -0.84, 0.02, '#95604f').bloque(x - 0.75, x + 0.75, P1 - 0.45, P1, -0.76, -0.04, TERRACOTA) }
   }
   rotulo(e, 'MERCADO', m + w * 1.6, P1 + 0.32, 0.56, 0.06, '#241f1e', 0.75, 0.55); rotulo(e, 'NICOLAS BRAVO', m + w * 6.2, P1 + 0.32, 0.7, 0.06, '#241f1e', 0.75, 0.55)
-  const farol = (l: Lienzo, a: number, y: number) => l.bloque(a - 0.03, a + 0.03, y, y + 0.06, 0, 0.72, NEGRO).pon(new THREE.CylinderGeometry(0.19, 0.11, 0.42, 6), '#d9cfa6', a, y - 0.4, 0.68).pon(new THREE.CylinderGeometry(0.03, 0.24, 0.24, 6), NEGRO, a, y - 0.07, 0.68).pon(new THREE.CylinderGeometry(0.12, 0.05, 0.1, 6), NEGRO, a, y - 0.65, 0.68)
+  const farol = (l: Lienzo, a: number, y: number) => l.bloque(a - 0.03, a + 0.03, y, y + 0.06, 0, 0.72, NEGRO).pon(farola(new THREE.CylinderGeometry(0.19, 0.11, 0.42, 6)), '#d9cfa6', a, y - 0.4, 0.68).pon(new THREE.CylinderGeometry(0.03, 0.24, 0.24, 6), NEGRO, a, y - 0.07, 0.68).pon(new THREE.CylinderGeometry(0.12, 0.05, 0.1, 6), NEGRO, a, y - 0.65, 0.68)
   for (const a of [m + w * 3.1, m + w * 4, L - 0.9]) farol(e, a, P1 + 1)
   // Costados y fondo: puertas abajo y ventanas arriba, sobre un andén con barandal
   for (const [q, ejes, anden] of [[N, 13, 1.35], [O, 9, 0], [S, 13, 1.35]] as [Lado, number, number][]) {
@@ -585,8 +581,8 @@ function nicolasBravo(t: Taller) {
     l.bloque(0, G, b - 6, T, -0.5, 0, CREMA).bloque(0, G, b, b + 0.95, 0, 0.05, TERRACOTA)
     for (const i of rango(ejes)) {
       const a = 1.5 + (i + 0.5) * u
-      z.bloque(a - 0.95, a + 0.95, b + 0.1, b + 3.05, 0, 0.12, CANTERA); l.bloque(a - 0.65, a + 0.65, b + 0.1, b + 2.75, 0.12, 0.16, NEGRO)
-      ventana(t, q, a, P1 + 1.35, 1, 1.75, CANTERA, NEGRO)
+      z.bloque(a - 0.95, a + 0.95, b + 0.1, b + 3.05, 0, 0.12, CANTERA); l.hueco(a - 0.65, a + 0.65, b + 0.1, b + 2.75, 0.16, '#5b4232', Claro.puerta)
+      ventana(t, q, a, P1 + 1.35, 1, 1.75, CANTERA, '#5b4232')
     }
     for (const a of [G * 0.25, G * 0.75]) farol(l, a, P1 + 0.6)
     if (!anden) continue
@@ -726,15 +722,18 @@ function hilera(t: Taller, [no, so, se, ne]: Punto[], semilla: number) {
       caja(a0 + 0.02, a1 - 0.02, y - 2.5, y + h, -d, 0, ['#d9d5ca', '#cfcac0', '#c9c4bb', '#d3b8a8'][Math.floor(r() * 4)])
       caja(a0 + 0.06, a1 - 0.06, y - 1, y + h + 0.5, 0, 0.14, tabique ? '#b07a5e' : c)
       const abierta = r() < 0.3
-      caja(a - w * 0.37, a + w * 0.37, y, y + 3.1, 0.14, 0.2, abierta ? '#35312e' : ['#c6cacb', '#b7bcbe', '#8fa3b5'][Math.floor(r() * 3)])
+      if (abierta) l.hueco(a - w * 0.37, a + w * 0.37, y, y + 3.1, 0.2, '#5b4232', Claro.local); else caja(a - w * 0.37, a + w * 0.37, y, y + 3.1, 0.14, 0.2, ['#c6cacb', '#b7bcbe', '#8fa3b5'][Math.floor(r() * 3)])
       if (abierta) caja(a - w * 0.3, a + w * 0.3, y, y + 1.1, 0.2, 1.3, ['#d99a3a', '#b98a58', '#8faa3f', '#c9543a'][Math.floor(r() * 4)])
-      if (dos) { caja(a - w * 0.3, a - w * 0.06, y + 4.4, y + 5.6, 0.14, 0.2, '#48555c'); if (r() < 0.6) caja(a + w * 0.08, a + w * 0.32, y + 4.4, y + 5.6, 0.14, 0.2, '#48555c') }
+      if (dos) { l.hueco(a - w * 0.3, a - w * 0.06, y + 4.4, y + 5.6, 0.2, '#b9bab6', Claro.cancel); if (r() < 0.6) l.hueco(a + w * 0.08, a + w * 0.32, y + 4.4, y + 5.6, 0.2, '#b9bab6', Claro.cancel) }
       else caja(a - w * 0.36, a + w * 0.36, y + 3.75, y + 4.5, 0.14, 0.3, TINTAS[Math.floor(r() * 12)])
       // Marquesina de lámina sobre el andén
       if (r() < 0.75) { perfil(l, [[0.1, y + 3.75], [3.2, y + 3.25], [3.2, y + 3.4], [0.1, y + 3.9]], a0 + 0.05, a1 - 0.05, r() < 0.7 ? '#a7abaa' : c); caja(a0 + 0.1, a0 + 0.22, y - 1, y + 3.3, 2.95, 3.07, '#5a4a3a') }
       // Azotea: paneles solares en algunas y tinacos en otras
       const s = r()
-      if (s < 0.09) l.pon(new THREE.BoxGeometry(w * 0.7, 0.1, d * 0.5).rotateX(0.2), '#2c3f5e', a, y + h + 0.9, -d * 0.45); else if (s < 0.4) l.pon(new THREE.CylinderGeometry(0.6, 0.6, 1.3, 8), '#33353a', a + 1.5, y + h + 0.65, -d * 0.6)
+      if (s < 0.09) {
+        l.pon(new THREE.BoxGeometry(w * 0.7, 0.1, d * 0.5).rotateX(0.2), '#2c3f5e', a, y + h + 0.9, -d * 0.45)
+        for (const e of [-1, 1]) for (const k of [-1, 1]) caja(a + e * w * 0.3 - 0.04, a + e * w * 0.3 + 0.04, y + h - 0.1, y + h + 0.9 - k * d * 0.2 * Math.tan(0.2), d * (k * 0.2 - 0.45) - 0.04, d * (k * 0.2 - 0.45) + 0.04, '#8b9094')
+      } else if (s < 0.4) l.pon(new THREE.CylinderGeometry(0.6, 0.6, 1.3, 8), '#33353a', a + 1.5, y + h + 0.65, -d * 0.6)
     }
   }
 }
@@ -754,18 +753,18 @@ const hileras = (d: number, h: number) => (t: Taller) => HILERAS.slice(d, h).for
 })
 
 export const OBRAS: Obra[] = [
-  { id: 'mercado-san-juan', centro: [920, 333], haz: sanJuan },
-  { id: 'cinepolis-la-huerta', centro: [-2787, -2412], haz: cine },
-  { id: 'escala-la-huerta', centro: [-2938, -2550], haz: escala },
-  { id: 'home-depot-la-huerta', centro: [-2973, -2680], haz: ferreteria },
-  { id: 'costco', centro: [-1953, -3471], haz: costco },
-  { id: 'plaza-fiesta-camelinas', centro: [1315, -2240], haz: plazaFiesta },
-  { id: 'servis-camelinas', centro: [1300, -2190], haz: servis },
-  { id: 'mercado-nicolas-bravo', centro: [-732, -201], haz: nicolasBravo },
-  { id: 'soriana-chapultepec', centro: [3240, -1398], haz: sorianaChapultepec },
-  { id: 'soriana-la-huerta', centro: [-2088, -3348], haz: sorianaHuerta },
-  { id: 'macroplaza-estadio', centro: [-3205, 2860], haz: macroplaza },
+  { id: 'mercado-san-juan', centro: [920, 333], uso: Uso.tienda, haz: sanJuan },
+  { id: 'cinepolis-la-huerta', centro: [-2787, -2412], uso: Uso.vestibulo, haz: cine },
+  { id: 'escala-la-huerta', centro: [-2938, -2550], uso: Uso.tienda, haz: escala },
+  { id: 'home-depot-la-huerta', centro: [-2973, -2680], uso: Uso.tienda, haz: ferreteria },
+  { id: 'costco', centro: [-1953, -3471], uso: Uso.tienda, haz: costco },
+  { id: 'plaza-fiesta-camelinas', centro: [1315, -2240], uso: Uso.tienda, haz: plazaFiesta },
+  { id: 'servis-camelinas', centro: [1300, -2190], uso: Uso.tienda, haz: servis },
+  { id: 'mercado-nicolas-bravo', centro: [-732, -201], uso: Uso.tienda, haz: nicolasBravo },
+  { id: 'soriana-chapultepec', centro: [3240, -1398], uso: Uso.tienda, haz: sorianaChapultepec },
+  { id: 'soriana-la-huerta', centro: [-2088, -3348], uso: Uso.tienda, haz: sorianaHuerta },
+  { id: 'macroplaza-estadio', centro: [-3205, 2860], uso: Uso.tienda, haz: macroplaza },
   ...([[2230, 1605], [2315, 1590], [2425, 1575], [2500, 1570], [2585, 1565], [2660, 1565]] as Punto[]).map((centro, i): Obra => ({ id: 'abastos-' + (i + 1), centro, haz: hileras(...([[0, 1], [1, 3], [3, 5], [5, 7], [7, 9], [9, 10]] as [number, number][])[i]) })),
-  { id: 'chedraui-centro', centro: [199, 805], haz: chedraui },
-  { id: 'soriana-manuel-muniz', centro: [-657, -589], haz: sorianaMuniz },
+  { id: 'chedraui-centro', centro: [199, 805], uso: Uso.tienda, haz: chedraui },
+  { id: 'soriana-manuel-muniz', centro: [-657, -589], uso: Uso.tienda, haz: sorianaMuniz },
 ]

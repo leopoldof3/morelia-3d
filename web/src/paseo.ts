@@ -1,9 +1,8 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { alturaPlana, azar, type Malla } from './datos'
-import { formaArbol } from './materiales'
+import { arboleda } from './arboles'
 import { conTextura } from './textura'
-import { CANTERA, CLARA, HUECO, Modelo, OSCURA } from './modelo'
+import { alPie, CANTERA, CLARA, HUECO, Modelo, OSCURA } from './modelo'
 
 /** Lo que paseo.py calcula para la Calzada de San Diego, en metros locales. */
 export type DatosPaseo = {
@@ -87,28 +86,6 @@ function banca(suelo: (x: number, y: number) => number, [x0, y0, x1, y1]: number
   return g
 }
 
-/** Tronco encalado que se abre en brazos, de un metro de alto como la copa. */
-function formaTronco(movil: boolean) {
-  const piezas: THREE.BufferGeometry[] = [], lados = movil ? 5 : 8
-  const palo = (r0: number, r1: number, a: THREE.Vector3, b: THREE.Vector3, color: string) => {
-    const g = new THREE.CylinderGeometry(r1, r0, a.distanceTo(b), lados, 1, true).toNonIndexed(), c = new THREE.Color(color).toArray()
-    g.deleteAttribute('uv')
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
-    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => c).flat(), 3))
-    piezas.push(g)
-  }
-  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
-  palo(0.032, 0.0205, v(0, -0.03, 0), v(0.004, 0.115, 0), '#dcd6ca')
-  palo(0.0205, 0.018, v(0.004, 0.115, 0), v(0.012, 0.21, 0.002), '#7d6f62')
-  for (const [x, y, z] of [[0.13, 0.56, 0.06], [-0.14, 0.58, -0.05], [-0.03, 0.55, 0.14], [0.05, 0.6, -0.13]]) {
-    const horqueta = v(0.011, 0.17 + Math.abs(z) * 0.35, 0.002), codo = v(x * 0.3, 0.35, z * 0.34), brazo = v(x * 0.62 + z * 0.12, 0.46, z * 0.6 - x * 0.1)
-    palo(0.0135, 0.0105, horqueta, codo, '#786a5e')
-    palo(0.0105, 0.008, codo, brazo, '#716257')
-    palo(0.008, 0.005, brazo, v(x, y, z), '#6a5c51')
-  }
-  return mergeGeometries(piezas)
-}
-
 /** Calzada de San Diego: bancas corridas, arbolado, esferas de luz, bolardos y la estela del jardín. */
 export class Paseo {
   grupo = new THREE.Group()
@@ -140,7 +117,7 @@ export class Paseo {
       m.castShadow = m.receiveShadow = true
       this.grupo.add(m)
     }
-    this.arboles(d, suelo, follaje, movil, r)
+    this.arboles(d, suelo, follaje, r)
     this.luces(d, suelo, r)
     this.piezas(d, suelo, piedra)
     this.halo = (this.grupo.getObjectByName('halo') as THREE.Points).material as THREE.PointsMaterial
@@ -153,24 +130,11 @@ export class Paseo {
     this.halo.visible = v > 0.2
   }
 
-  private arboles(d: DatosPaseo, suelo: (x: number, y: number) => number, follaje: THREE.Material, movil: boolean, r: () => number) {
-    const n = d.fresnos.length, tronco = new THREE.InstancedMesh(formaTronco(movil), alumbra(new THREE.MeshStandardMaterial({ vertexColors: true }), this.brillo, '.34'), n)
-    const copa = new THREE.InstancedMesh(formaArbol(movil, true), alumbra(follaje.clone(), this.brillo, '.3', s => follaje.onBeforeCompile(s, null as never)), n)
-    const o = new THREE.Object3D(), c = new THREE.Color()
-    d.fresnos.forEach(([x, y, h], i) => {
-      const w = h * (0.92 + r() * 0.2)
-      o.position.set(x, suelo(x, y) + 0.15, -y)
-      o.rotation.y = r() * 6.28
-      o.scale.set(w, h, w)
-      o.updateMatrix()
-      tronco.setMatrixAt(i, o.matrix); copa.setMatrixAt(i, o.matrix)
-      copa.setColorAt(i, c.setHSL(0.235 + r() * 0.07, 0.36 + r() * 0.14, 0.17 + r() * 0.08))
-    })
-    for (const m of [tronco, copa]) {
-      m.castShadow = m.receiveShadow = true
-      m.computeBoundingSphere()
-      this.grupo.add(m)
-    }
+  private arboles(d: DatosPaseo, suelo: (x: number, y: number) => number, follaje: THREE.Material, r: () => number) {
+    this.grupo.add(arboleda(follaje, d.fresnos.map(([x, y, h], i) => ({
+      x, y: suelo(x, y) + 0.15, z: -y, alto: h, ancho: 0.92 + r() * 0.2, giro: r() * 6.28, color: new THREE.Color().setHSL(0.235 + r() * 0.07, 0.36 + r() * 0.14, 0.17 + r() * 0.08),
+      especie: i % 7 === 3 ? 'laurel' : 'fresno', cal: h * 0.115, brillo: 0.34,
+    }))))
   }
 
   /** Cables de copa a copa con esferas tejidas colgando a distintas alturas. */
@@ -213,6 +177,6 @@ export class Paseo {
     pon(2.6, 2.2, -0.4, 0.22, 0, OSCURA); pon(1.9, 1.5, 0.22, 0.6, 0, CANTERA); pon(1.35, 0.8, 0.6, 3.7, 0, CLARA)
     pon(1.6, 1.05, 3.7, 3.92, 0, CANTERA); pon(1.2, 0.7, 3.92, 4.15, 0, CLARA)
     pon(0.8, 0.06, 2.45, 3.3, -0.41, HUECO); pon(0.9, 0.05, 1.1, 1.65, -0.41, HUECO)
-    this.grupo.add(m.malla(piedra, 0, 0, 0))
+    this.grupo.add(alPie(m.malla(piedra, 0, 0, 0), suelo))
   }
 }

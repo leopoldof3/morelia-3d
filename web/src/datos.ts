@@ -18,12 +18,14 @@ export type Bloque = {
   f?: number
   /** avenidas y ejes con capa propia que cruzan el bloque */
   v?: [ancho: number, linea: number[]][]
+  /** casas de los bloques de junto que se meten en este */
+  o?: [alto: number, anillo: number[]][]
 }
 /** Lo que el worker arma para las calles de colonia. `campo`: distancia al asfalto, a la calle con banqueta, luz de poste y terreno suelto. */
 export type Calles = { lado: number; campo: Uint8Array<ArrayBuffer>; postes: Float32Array; cables: Float32Array; autos: Float32Array; arboles: Float32Array; matas: Float32Array; pintura: Float32Array; tono: Float32Array }
 export type Indice = { bloques: string[]; /** edificios por bloque */ casas: Record<string, number>; lejos: Record<string, number>; avenidas: string[] }
-export type Lote = { pos: Float32Array; nor: Int8Array; col: Uint8Array; uv: Float32Array }
-export type Parte = { fachada: Lote; liso: Lote; baja: Lote; reja: Lote; /** silvestres y podados */ bosque: { matriz: Float32Array; color: Float32Array }[] }
+export type Lote = { pos: Float32Array; nor: Int8Array; col: Uint8Array; uv: Float32Array; /** ancho y alto de vano, semilla y uso; vacío donde no hay vanos */ tra: Uint8Array }
+export type Parte = { fachada: Lote; liso: Lote; reja: Lote; /** silvestres y podados */ bosque: { matriz: Float32Array; color: Float32Array }[] }
 export type Construido = { clave: string; partes: Parte[]; tinacos: Float32Array; tinacosClaros: Float32Array; calles: Calles }
 
 export const AREA = { west: -11000, south: -9000, east: 11000, north: 8000 }
@@ -76,6 +78,9 @@ export async function cargar(archivo: string) {
   if (!r.ok) throw new Error(`${archivo}: ${r.status}`)
   return r
 }
+
+/** Los `.bin` van en gzip, que GitHub Pages no comprime por su cuenta. */
+export const cargarBin = async (archivo: string) => new Response((await cargar(archivo)).body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 
 /** Azar repetible para que la ciudad se vea igual en cada visita. */
 export function azar(semilla: number) {

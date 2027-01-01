@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import { CANTERA, CLARA, HIERRO, HUECO, Modelo } from './modelo'
+import { CANTERA, CLARA, HIERRO, Modelo } from './modelo'
+import { Claro, vano } from './vanos'
 import { azotea, lados, Lienzo, recta, type Punto } from './palacios'
 
 /** Partes de campanarios, cúpulas y pretiles de los templos del centro. En ejes del modelo: +x este, +z sur. */
-const BRONCE = '#5c6a5f', VIDRIO = '#2c3138'
+const BRONCE = '#5c6a5f'
 const perfil = (p: number[][]) => p.map(q => new THREE.Vector2(q[0], q[1]))
 
 export const planta = (x: number, z: number, w: number, d = w): Punto[] => [[x - w / 2, -z - d / 2], [x + w / 2, -z - d / 2], [x + w / 2, -z + d / 2], [x - w / 2, -z + d / 2]]
@@ -24,7 +25,9 @@ export function facetas(g: THREE.BufferGeometry) {
 export function aEscala(m: Modelo, k: number, x: number, z: number, haz: (m: Modelo) => void) {
   const n = new Modelo()
   haz(n)
-  for (const g of n.piezas) m.piezas.push(g.translate(-x, 0, -z).scale(k, k, k).translate(x, 0, z))
+  const a = new THREE.Matrix4().makeScale(k, k, k).setPosition(x - x * k, 0, z - z * k)
+  for (const g of n.piezas) m.piezas.push(g.applyMatrix4(a))
+  for (const r of n.relojes) m.relojes.push(r.premultiply(a))
 }
 
 /** Remate de copa: pedestal, panza, cuello y aguja. */
@@ -32,8 +35,13 @@ export function perillon(m: Modelo, x: number, z: number, y: number, h: number, 
   m.caja(h * 0.3, h * 0.3, y, y + h * 0.26, x, z, color)
   return m.add(new THREE.LatheGeometry(perfil([[0.09, 0.26], [0.07, 0.34], [0.17, 0.46], [0.19, 0.56], [0.09, 0.68], [0.12, 0.74], [0.05, 0.86], [0, 1]].map(([r, t]) => [r * h, t * h])), 6), color, x, y, z)
 }
+/** Balaustre torneado de panza baja. */
+export const balaustre = (h: number, r: number) => new THREE.LatheGeometry(perfil([[0.75, 0], [0.55, 0.12], [1, 0.34], [0.5, 0.72], [0.8, 1]].map(([a, t]) => [a * r, t * h])), 6)
 export function campana(m: Modelo, x: number, y: number, z: number, r: number) {
-  return m.add(new THREE.LatheGeometry(perfil([[1, 0], [0.92, 0.18], [0.7, 0.55], [0.6, 1.2], [0.5, 1.5], [0.16, 1.7], [0.1, 2]].map(([a, b]) => [a * r, b * r])), 12), BRONCE, x, y - 2 * r, z)
+  // Labio, medio pie, faja, hombro y asas; el badajo asoma y el yugo de madera la cuelga
+  m.add(new THREE.LatheGeometry(perfil([[0.86, 0.06], [1, 0], [0.97, 0.12], [0.82, 0.32], [0.7, 0.62], [0.67, 0.68], [0.69, 0.74], [0.61, 1.2], [0.57, 1.4], [0.4, 1.56], [0.14, 1.62], [0.12, 1.95]].map(([a, b]) => [a * r, b * r])), 16), BRONCE, x, y - 2 * r, z)
+  m.varilla(r * 0.05, y - 2.12 * r, y - 1.2 * r, x, z).add(new THREE.SphereGeometry(r * 0.15, 7, 5), HIERRO, x, y - 2.06 * r, z)
+  return m.add(new THREE.CylinderGeometry(r * 0.2, r * 0.3, r * 0.5, 7), '#5a4030', x, y + r * 0.08, z)
 }
 /** Cruz de hierro calada, con remates y aro. */
 export function cruzForja(m: Modelo, x: number, z: number, y0: number, y1: number, giro = 0) {
@@ -120,7 +128,7 @@ export function campanario(m: Modelo, contorno: Punto[], o: Campanas) {
       if (o.baranda === 'hierro') l.reja(c - r, c + r, y, y + 0.9, -0.1, 0.2)
       if (o.baranda === 'piedra') {
         l.bloque(c - r, c + r, y + 0.72, y + 0.88, -0.3, 0.04, claro)
-        for (let k = 0, n = Math.max(3, Math.round(o.luz / 0.34)); k < n; k++) l.pon(new THREE.CylinderGeometry(0.08, 0.11, 0.72, 4, 1, true), claro, c - r + (k + 0.5) * o.luz / n, y + 0.36, -0.14)
+        for (let k = 0, n = Math.max(3, Math.round(o.luz / 0.34)); k < n; k++) l.pon(balaustre(0.72, 0.1), claro, c - r + (k + 0.5) * o.luz / n, y, -0.14)
       }
       if (o.campanas && (o.vanos === 1 || (q + i) % 2 < o.campanas)) {
         const [bx, bz] = l.en(c, -g - 0.35), alto = o.y0 + o.clave - (o.recto ? 0.1 : r * 0.7)
@@ -132,21 +140,21 @@ export function campanario(m: Modelo, contorno: Punto[], o: Campanas) {
 }
 
 /** Tambor de paños planos con ventana u óculo, apoyos en las aristas, cornisa y remates. */
-export function tambor(m: Modelo, contorno: Punto[], o: { y0: number; y1: number; vano: 'recto' | 'arco' | 'oculo'; luz: number; alto?: number; color?: string; claro?: string; hueco?: string; vuelo?: number; perillon?: number; apoyo?: 'pilastra' | 'fuste' }) {
-  const color = o.color ?? CANTERA, claro = o.claro ?? CLARA, vuelo = o.vuelo ?? 0.35, tan = Math.tan(Math.PI / contorno.length), h = o.y1 - o.y0, hueco = o.hueco ?? HUECO
+export function tambor(m: Modelo, contorno: Punto[], o: { y0: number; y1: number; vano: 'recto' | 'arco' | 'oculo'; luz: number; alto?: number; color?: string; claro?: string; vuelo?: number; perillon?: number; apoyo?: 'pilastra' | 'fuste' }) {
+  const color = o.color ?? CANTERA, claro = o.claro ?? CLARA, vuelo = o.vuelo ?? 0.35, tan = Math.tan(Math.PI / contorno.length), h = o.y1 - o.y0
   azotea(m, contorno, [], o.y1 - 0.03, '#a08a7b')
   for (const par of lados(contorno)) {
     const l = recta(m, par, o.y1), L = l.largo, c = L / 2, r = o.luz / 2, H = o.alto ?? h * 0.6, y = o.y0 + (h - 0.4 - H) / 2
     l.bloque(0, L, o.y0, o.y1, -0.5, 0, color)
     l.moldura(-vuelo * tan, L + vuelo * tan, o.y1, Math.min(0.5, h * 0.14), vuelo, 0, claro).bloque(0, L, o.y0, o.y0 + 0.28, 0, 0.14, claro)
-    if (o.vano === 'oculo') l.pon(new THREE.CircleGeometry(r, 20), VIDRIO, c, y + H / 2, 0.03).pon(new THREE.TorusGeometry(r * 1.08, r * 0.14, 5, 20), claro, c, y + H / 2, 0.05)
+    if (o.vano === 'oculo') l.claro(Claro.oculo, c, y + H / 2 - r, r * 2, r * 2).pon(new THREE.TorusGeometry(r * 1.08, r * 0.14, 5, 20), claro, c, y + H / 2, 0.05)
     else if (o.vano === 'recto') {
-      l.bloque(c - r, c + r, y, y + H, 0, 0.03, hueco)
+      l.claro(Claro.vitral, c, y, r * 2, H)
       for (const s of [-1, 1]) l.bloque(c + s * (r + 0.12) - 0.12, c + s * (r + 0.12) + 0.12, y - 0.1, y + H + 0.24, 0, 0.14, claro)
       l.bloque(c - r, c + r, y + H, y + H + 0.24, 0, 0.14, claro).bloque(c - r - 0.24, c + r + 0.24, y - 0.22, y - 0.06, 0, 0.2, claro)
     } else {
       const f = (e: number) => new THREE.Shape().moveTo(-r - e, 0).lineTo(-r - e, H - r).absarc(0, H - r, r + e, Math.PI, 0, true).lineTo(r + e, 0) as THREE.Shape
-      l.pon(new THREE.ExtrudeGeometry(f(r * 0.3), { depth: 0.08, bevelEnabled: false, curveSegments: 6 }), claro, c, y, 0).pon(new THREE.ShapeGeometry(f(0), 6), hueco, c, y, 0.11)
+      l.pon(new THREE.ExtrudeGeometry(f(r * 0.3), { depth: 0.08, bevelEnabled: false, curveSegments: 6 }), claro, c, y, 0).pon(vano(new THREE.ShapeGeometry(f(0), 6), Claro.vitralPunto, r * 2, H), HIERRO, c, y, 0.1)
     }
     const [x, z] = l.en(0, 0), [cx, cz] = l.en(0.02, 0.05)
     if (o.apoyo === 'fuste') m.prisma(L * 0.055, 8, o.y0 + 0.3, o.y1 - 0.3, cx, cz, claro)
@@ -173,7 +181,7 @@ export function balaustrada(m: Modelo, p: Punto, q: Punto, y: number, paso = 5, 
     l.bloque(i * w - 0.28, i * w + 0.28, y, y + alto + 0.12, -0.28, 0.28, CLARA)
     const [x, z] = l.en(i * w, 0)
     perillon(m, x, z, y + alto + 0.12, copa)
-    if (i < n) for (let k = 1, c = Math.round(w / 0.55); k < c; k++) l.pon(new THREE.CylinderGeometry(0.08, 0.15, alto - 0.3, 4, 1, true), CLARA, i * w + w * k / c, y + alto / 2, 0)
+    if (i < n) for (let k = 1, c = Math.round(w / 0.55); k < c; k++) l.pon(balaustre(alto - 0.3, 0.13), CLARA, i * w + w * k / c, y + 0.14, 0)
   }
 }
 

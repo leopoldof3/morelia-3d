@@ -1,9 +1,9 @@
 import * as THREE from 'three'
+import { Uso } from '../cristal'
 import { azar } from '../datos'
 import type { Modelo } from '../modelo'
-import { palma } from '../oriente'
 import { lados, type Lienzo, type Punto } from '../palacios'
-import { santo } from '../talla'
+import { Claro } from '../vanos'
 import { type Clase, type Obra, type Taller } from './taller'
 
 /** Hoteles y un restaurante. Los letreros van como paneles lisos: aquí no hay logotipos.
@@ -152,12 +152,6 @@ function balaustres(l: Lienzo, a0: number, a1: number, y: number, f: number, col
   l.bloque(a0, a1, y, y + 0.12, f - 0.14, f + 0.14, color).bloque(a0, a1, y + alto - 0.14, y + alto, f - 0.16, f + 0.16, color)
   for (const a of reparte(a0, a1, Math.max(2, Math.round((a1 - a0) / 0.42)))) l.pon(new THREE.CylinderGeometry(0.06, 0.09, alto - 0.26, 5, 1, true), color, a, y + alto / 2, f)
 }
-function cipres(t: Taller, x: number, n: number, h: number, y = t.suelo(x, n)) {
-  const g = new THREE.LatheGeometry([[0.3, 0], [0.6, 0.08], [0.66, 0.22], [0.7, 0.36], [0.62, 0.52], [0.54, 0.68], [0.38, 0.84], [0.03, 1]].map(([r, q]) => new THREE.Vector2(r * h / 9, q * h)), 8), p = g.attributes.position
-  for (const i of rango(p.count)) { const k = 1 + 0.13 * Math.sin(p.getY(i) * 4.1 + p.getX(i) * 9 + p.getZ(i) * 6 + x); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k) }
-  g.computeVertexNormals()
-  t.liso.add(g, ['#5d7350', '#667b55', '#55694a'][Math.abs(Math.round(x + n)) % 3], x, y - 0.05, -n)
-}
 /** Mata redonda para setos, macizos y enredaderas. */
 function mata(m: Modelo, x: number, y: number, z: number, r: number, h: number, color = VERDE) {
   const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position
@@ -290,7 +284,7 @@ function holidayInn(t: Taller) {
     // Patio de autos de adoquín, guarnición amarilla, astas, palmeras y tótem
     terraza(q, enZ([19.9, -11.8], [19.9, -1], [39, -1], [48.4, -11.8]), 0.05, 1.5, '#a39f99', '#cbb671')
     for (const [i, x] of [41.5, 43, 44.5].entries()) q.liso.prisma(0.06, 6, -0.4, 9 + (i === 1 ? 1 : 0), x, -4.8, '#d9dcdc', 0.04)
-    for (const [x, z, h] of [[40.5, -2.2, 8], [46, -5.6, 9], [50.5, -9, 7.6]]) { palma(q.liso, x, -0.2, z, h); q.liso.prisma(0.38, 7, -0.5, 1.9, x, z, '#f1f1ee', 0.36) }
+    for (const [x, z, h] of [[40.5, -2.2, 8], [46, -5.6, 9], [50.5, -9, 7.6]]) { q.palma(x, -z, h, -0.2); q.liso.prisma(0.38, 7, -0.5, 1.9, x, z, '#f1f1ee', 0.36) }
     q.liso.caja(2.6, 0.5, -1, 1.5, 53.5, -11, B).caja(2.6, 0.56, 0.9, 1.3, 53.5, -11, '#4f7f5e')
   }, t.suelo(3707, -1664) + 0.1)
   // Ala de cuartos: machones, antepechos salientes y ventanas hundidas
@@ -354,7 +348,7 @@ function express(t: Taller) {
   for (const [x, n] of [[4009, -1722], [4011, -1738], [4024, -1766], [4040, -1770], [4048, -1735], [4049, -1752], [4078, -1748], [4083, -1762], [4070, -1722]]) t.liso.caja(2.4, 1.7, H - 0.05, H + 1.15, x, -n, '#b9bdbe', 0.21)
   const p0 = Math.max(...HIE_PATIOS[0].map(p => t.suelo(...p))) + 0.43
   alberca(t.liso, new THREE.Shape(([[4033, -1755], [4019, -1752], [4022, -1740], [4029, -1741], [4028, -1747], [4034, -1749]] as Punto[]).map(p => new THREE.Vector2(...p))), p0, '#e8dccb')
-  for (const [x, n] of [[4036, -1741], [4037.5, -1746]]) palma(t.liso, x, p0, -n, 5.5)
+  for (const [x, n] of [[4036, -1741], [4037.5, -1746]]) t.palma(x, n, 5.5, p0)
   t.arbol(4063.5, -1752, 5.5, 0.9, p0)
   // Cúpulas rojas con linternilla blanca
   for (const [x, n, r] of [[4057, -1728, 2.9], [4028, -1724.5, 2.5], [4077, -1733, 2.5]]) {
@@ -383,7 +377,7 @@ function express(t: Taller) {
   // Tótem liso, asta y ciprés junto al acceso
   const s = t.suelo(4044, -1714)
   t.liso.caja(1.6, 0.5, s - 0.6, s + 7, 4044, 1713.8, '#f2f4f6', 0.26).caja(1.64, 0.56, s + 4.2, s + 6.6, 4044, 1713.8, '#44699a', 0.26).prisma(0.07, 6, s - 0.4, s + 9.5, 4047, 1713.6, '#d9dcdc', 0.04)
-  cipres(t, 4049, -1717, 9)
+  t.cipres(4049, -1717, 9)
 }
 
 // ── Hotel Horizon ─────────────────────────────────────────────────
@@ -471,10 +465,9 @@ function sanMiguelito(t: Taller) {
     m.caja(11.2, 0.24, 3.18, 3.42, 5.6, -11.5, VIGA)
     for (const i of rango(3)) m.caja(3.2, 1.15 - i * 0.36, -2, y - 0.3 + i * 0.15, 5.4, -10.53 - i * 0.18, '#4a4542')
     // Arcángeles de cantera con farol, sobre pedestal
-    for (const [x, s] of [[2.2, 3], [8.6, 5]]) {
+    for (const x of [2.2, 8.6]) {
       q.cantera.caja(0.95, 0.95, -2, 0.75, x, -10.5, C).caja(1.1, 1.1, 0.75, 0.88, x, -10.5, C)
-      for (const g of santo(1.75, s)) q.cantera.add(g, C, x, 0.88, -10.5)
-      for (const k of [-1, 1]) q.cantera.add(new THREE.ShapeGeometry(new THREE.Shape([[0.08, 0.9], [0.62, 1.75], [0.72, 1.2], [0.5, 0.55], [0.1, 0.5]].map(p => new THREE.Vector2(p[0] * k, p[1])))), C, x, 0.88, -10.68)
+      q.cantera.santo(1.75, 'angel', C, x, 0.88, -10.5)
       m.prisma(0.1, 6, 1.5, 1.8, x + 0.42, -10.2, '#e8cf94').add(new THREE.ConeGeometry(0.15, 0.14, 6), NEGRO, x + 0.42, 1.87, -10.2)
     }
     // Cuerpo alto del centro, con la torrecilla sobre el tejado
@@ -521,7 +514,7 @@ function galerias(t: Taller, l: Lado, y0: number, piso: number, pisos: number, n
   for (const j of rango(pisos)) {
     const y = y0 + j * piso
     m.bloque(0, L, y - 0.2, y, -fondo, -0.38, '#cbbba4').bloque(0, L, y - 0.12, y + 0.04, 0, 0.1, '#8f7d74')
-    planos(m, '#4a3a30', -fondo + 0.04, reparte(0, L, n).map(a => [a - 0.6, a + 0.6, y, y + 2.4]))
+    for (const a of reparte(0, L, n)) m.claro(Claro.puerta, a, y, 1.2, 2.4, -fondo + 0.04, '#5a4434')
     if (j) baranda(m, 0.1, L - 0.1, y, -0.2, HIERRO, 1, 0.2)
   }
   m.bloque(0, L, H - 0.2, H, -fondo, -0.38, '#cbbba4')
@@ -597,7 +590,7 @@ function solis(t: Taller) {
     q.losa('liso', enZ([11, -44.3], [28.1, -45.8], [30, -60.6], [9.7, -55.2]), 0.12, '#d9cbb4')
     const g = new THREE.Shape().moveTo(-0.9, 0.45).bezierCurveTo(-1.6, 1.9, -3, 1.5, -3.5, 1.35).bezierCurveTo(-4.6, 2.6, -7.2, 2.3, -7.2, 0).bezierCurveTo(-7.2, -2.3, -4.6, -2.6, -3.5, -1.35).bezierCurveTo(-3, -1.5, -1.6, -1.9, -0.9, -0.45).lineTo(3.6, -0.45).lineTo(3.8, -0.8).lineTo(5.6, -0.65).lineTo(5.6, 0.65).lineTo(3.8, 0.8).lineTo(3.6, 0.45).closePath() as THREE.Shape
     alberca(m, new THREE.Shape(g.getPoints(8).map(p => p.multiplyScalar(0.72))), 0.15, '#f0e8d8', 14.7, -50.6, 1.45)
-    for (const [x, z] of [[12.2, -46], [11.4, -54.2], [17.4, -46.2], [17.6, -55.8]]) cipres(q, x, -z, 8, 0.1)
+    for (const [x, z] of [[12.2, -46], [11.4, -54.2], [17.4, -46.2], [17.6, -55.8]]) q.cipres(x, -z, 8, 0.6, 0.1)
     // Reja del acceso entre los dos cuerpos
     const j = q.lienzo('liso', [[10.3, 7.4], [18.9, 7.4]]), pc = 4.6
     j.bloque(0, 2.9, -2, 0.7, -0.2, 0.05, K).bloque(6.3, j.largo, -2, 0.7, -0.2, 0.05, K)
@@ -704,7 +697,7 @@ function villa(t: Taller) {
   terraza(t, disco(6.4), yf, 4, EMP, ROSADA, 'tosco')
   t.cantera.prisma(2.2, 20, yf, yf + 0.55, F[0], -F[1], ROSADA).prisma(0.4, 8, yf + 0.5, yf + 1.3, F[0], -F[1], ROSADA, 0.3).prisma(0.35, 12, yf + 1.2, yf + 1.45, F[0], -F[1], ROSADA, 0.85)
   t.liso.add(new THREE.CircleGeometry(1.9, 20).rotateX(-Math.PI / 2), '#64807d', F[0], yf + 0.59, -F[1])
-  for (const g of santo(1.5, 4)) t.cantera.add(g, ROSADA, F[0], yf + 1.45, -F[1])
+  t.cantera.santo(1.5, 'fraile', ROSADA, F[0], yf + 1.45, -F[1])
   for (const [i, [x, n]] of disco(3.3).entries()) if (i % 5) mata(t.liso, x, yf + 0.25, -n, 0.62, 0.5, '#55733f')
   // Cruz de cantera labrada
   const [cx, cn] = [-287.5, -2471.5], yc = t.suelo(cx, cn)
@@ -721,7 +714,7 @@ function villa(t: Taller) {
     for (const x of [-6, -2, 2, 6]) q.liso.caja(0.7, 1.9, 0.05, 0.4, x, -5.7, '#efe6d6')
   }, Math.max(...planta(-12, 12, -7, 7).map(([x, n]) => t.suelo(-303 + x, -2510 + n))) + 0.25)
   // Jardín: pocos árboles, los que más se recuerdan
-  for (const [x, n, h] of [[-327, -2461.5, 11], [-323.5, -2461, 12.5], [-289, -2456, 12], [-285.5, -2478, 11], [-316, -2500, 12], [-319.5, -2501, 10.5], [-288, -2497, 11.5]]) cipres(t, x, n, h)
+  for (const [x, n, h] of [[-327, -2461.5, 11], [-323.5, -2461, 12.5], [-289, -2456, 12], [-285.5, -2478, 11], [-316, -2500, 12], [-319.5, -2501, 10.5], [-288, -2497, 11.5]]) t.cipres(x, n, h)
   for (const [x, n, h] of [[-307, -2470, 9], [-288, -2448, 9.5], [-327, -2511, 10], [-283, -2512, 9]]) t.arbol(x, n, h, 1, undefined, true)
   for (const [x, n, h] of [[-301, -2446, 8], [-334, -2508, 9], [-283, -2494, 8.5], [-318, -2516, 8]]) t.arbol(x, n, h)
   // Agaves junto al andador
@@ -729,12 +722,12 @@ function villa(t: Taller) {
 }
 
 export const OBRAS: Obra[] = [
-  { id: 'villa-montana', centro: [-313, -2478], haz: villa },
-  { id: 'mansion-solis', centro: [1799, -530], haz: solis },
-  { id: 'holiday-inn-morelia', centro: [3697, -1690], haz: holidayInn },
-  { id: 'holiday-inn-express-morelia', centro: [4045, -1728], haz: express },
-  { id: 'one-morelia-acueducto', centro: [3519.7, -696.4], haz: one },
-  { id: 'hotel-horizon', centro: [4417, -1067], haz: horizon },
-  { id: 'comfort-inn-morelia', centro: [-3476, -2408], haz: comfort },
-  { id: 'san-miguelito', centro: [1176.8, -2393], haz: sanMiguelito },
+  { id: 'villa-montana', centro: [-313, -2478], uso: Uso.cuarto, haz: villa },
+  { id: 'mansion-solis', centro: [1799, -530], uso: Uso.cuarto, haz: solis },
+  { id: 'holiday-inn-morelia', centro: [3697, -1690], uso: Uso.cuarto, haz: holidayInn },
+  { id: 'holiday-inn-express-morelia', centro: [4045, -1728], uso: Uso.cuarto, haz: express },
+  { id: 'one-morelia-acueducto', centro: [3519.7, -696.4], uso: Uso.cuarto, haz: one },
+  { id: 'hotel-horizon', centro: [4417, -1067], uso: Uso.cuarto, haz: horizon },
+  { id: 'comfort-inn-morelia', centro: [-3476, -2408], uso: Uso.cuarto, haz: comfort },
+  { id: 'san-miguelito', centro: [1176.8, -2393], uso: Uso.cuarto, haz: sanMiguelito },
 ]

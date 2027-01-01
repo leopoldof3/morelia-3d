@@ -1,9 +1,9 @@
 import * as THREE from 'three'
+import { Uso } from '../cristal'
 import { azar } from '../datos'
 import type { Modelo } from '../modelo'
-import { palma } from '../oriente'
 import { lados, type Lienzo, type Punto } from '../palacios'
-import type { Clase, Obra, Taller } from './taller'
+import { tapia, type Clase, type Obra, type Taller } from './taller'
 
 type P3 = [x: number, norte: number, alto: number]
 type Lado = [Punto, Punto]
@@ -73,25 +73,8 @@ const letrero = (l: Lienzo, texto: string, a: number, y: number, h: number, f: n
 
 // ── Jardín ────────────────────────────────────────────────────────
 
-/** Copa con bultos, para que no se lea como esfera; `cubo` la deja podada en bloque. */
-function copa(r: number, h: number, semilla: number, cubo: boolean) {
-  const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, e = cubo ? 0.62 : 0.95
-  for (let i = 0; i < p.count; i++) {
-    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)], f = (Math.abs(x) ** (2 / e) + Math.abs(y) ** (2 / e) + Math.abs(z) ** (2 / e)) ** (-e / 2) * (1 + 0.1 * Math.sin(x * 9 + y * 7 + semilla) * Math.cos(z * 8 - y * 5) + 0.05 * Math.sin(y * 17 + x * 13 + z * 11))
-    p.setXYZ(i, x * f, y * f, z * f)
-    const d = new THREE.Vector3(x + 0.4 * Math.cos(x * 9 + y * 6), y + 0.25 * Math.sin(y * 15 + x * 12), z - 0.4 * Math.sin(z * 9 - y * 5)).normalize()
-    g.attributes.normal.setXYZ(i, d.x, d.y, d.z)
-  }
-  return g.scale(r, h, r)
-}
-/** Ficus con el tronco encalado. */
-function ficus(t: Taller, x: number, n: number, h: number, r: number, cubo = false) {
-  const b = t.suelo(x, n), m = t.liso, alto = h * (cubo ? 0.3 : 0.32), K = ['#7f9364', '#738758', '#8a9d6c'], z = -n
-  m.prisma(cubo ? 0.17 : 0.3, 7, b - 0.4, b + 1.5, x, z, '#e9e5dc').prisma(cubo ? 0.15 : 0.27, 7, b + 1.4, b + h - alto, x, z, '#7a6248')
-  if (cubo) return m.add(copa(r, alto, x, true), K[Math.abs(Math.round(x)) % 3], x, b + h - alto, z)
-  m.add(copa(r * 0.8, alto, x, false), K[0], x, b + h - alto, z)
-  for (let i = 0; i < 5; i++) { const a = i * 1.257 + x, d = r * 0.5; m.add(copa(r * (0.45 + i % 2 * 0.08), alto * 0.66, i + n, false), K[i % 3], x + Math.cos(a) * d, b + h - alto * (1.35 - i % 3 * 0.3), z + Math.sin(a) * d) }
-}
+/** Ficus de copa redonda o podada en bloque. */
+const ficus = (t: Taller, x: number, n: number, h: number, r: number, cubo = false) => cubo ? t.podado(x, n, h, r) : t.arbol(x, n, h, r / h / 0.4, t.suelo(x, n), false, 'laurel')
 /** Seto recortado a lo largo de una línea. */
 function seto(t: Taller, linea: Punto[], ancho: number, alto: number, color = SETO) {
   linea.slice(1).forEach((q, i) => { const p = linea[i], h = (c: Punto): P3 => [...c, t.suelo(...c) + alto / 2 - 0.15]; viga(t.liso, h(p), h(q), ancho, alto + 0.3, color) })
@@ -272,7 +255,7 @@ function expocentro(t: Taller) {
   const iN = lados(nave).findIndex(([p, q]) => p === NE && q === NO)
   volumen(nave, T, OPALO, [iN])
   t.losa('muro', nave, T, '#bfc4c2', [patio]).losa('muro', patio, b + 12.5, '#a9aeac')
-  for (const l of lados(patio, true)) { const c = t.lienzo('muro', l); c.bloque(0, c.largo, b + 12, T + 0.6, -0.3, 0, '#dfe3e1') }
+  tapia(t, 'muro', patio, b + 12, T + 0.6, '#dfe3e1')
   // Cuerpo poniente más alto, ala sur y anexo bajo del norte
   const pon: Punto[] = [[917.5, -2253.9], [916.4, -2304.9], [929.8, -2305.2], [930, -2254.1]], sur: Punto[] = [[934.9, -2305.3], [934.8, -2314.3], [1022, -2316], [1022.2, -2306.8]], bajo: Punto[] = [[932.7, -2239], [932.4, -2254], [961.7, -2254.7], [962, -2239.4]]
   volumen(pon, b + 20.4, '#d7dcda'); t.losa('muro', pon, b + 20.4, '#bfc4c2')
@@ -321,7 +304,8 @@ function expocentro(t: Taller) {
   const barda = t.lienzo('cantera', [[1045.2, -2303], [1046.4, -2251]]), h = t.suelo(1046, -2276) + 5.4
   barda.bloque(0, barda.largo, b - 4, h, -0.9, 0, PIEDRA)
   t.lienzo('cantera', [[1044.3, -2303], [1045.5, -2251]]).bloque(0, barda.largo, h, h + 0.12, -0.05, 0.95, '#57575a')
-  for (let i = 0; i < 5; i++) for (const x of [1037.2, 1044]) { const y = g0 + Math.min(15, i * 4) * p; m.prisma(0.11, 6, y, y + 1, x - i * 0.15, 2251 + i * 9, '#d8dad9') }
+  const huella = (z: number) => sube.reduce((s, [n, k]) => s + Math.min(k, Math.max(0, Math.floor((z + n) / 0.4) + 1)), 0)
+  for (let i = 0; i < 5; i++) for (const x of [1037.2, 1044]) { const y = g0 + huella(2251 + i * 9) * p; m.prisma(0.11, 6, y - 0.1, y + 1, x - i * 0.15, 2251 + i * 9, '#d8dad9') }
   bandera(t, 1046, -2256, 15, PATRIA, h - 1, 0.35)
 }
 
@@ -383,7 +367,7 @@ function hotel(t: Taller) {
   manto(t, arco(O, 8.5, 0, 360, 24).slice(1), PASTO, 0.14)
   escultura(t, 963.4, -2107.6, s)
   ;[PATRIA, ['#f2f2ee', '#f2f2ee', '#f2f2ee'], ['#f2f2ee', '#dfe3e6', '#f2f2ee']].forEach((k, i) => bandera(t, 968.6 + i * 1.3, -2111.2 + i * 0.5, 7.4, k, s, 0.3, 0.38))
-  for (const [dx, dn, h] of [[2.4, 2.2, 2.6], [3.6, 0.6, 2.2], [1.6, 3.6, 2]]) palma(t.liso, O[0] + dx, s, -(O[1] + dn), h)
+  for (const [dx, dn, h] of [[2.4, 2.2, 2.6], [3.6, 0.6, 2.2], [1.6, 3.6, 2]]) t.palma(O[0] + dx, O[1] + dn, h, s)
   for (const [dx, dn] of [[-4, 3], [-1, 5], [4.5, -3], [0, -5.2], [-5, -1]]) mata(t, O[0] + dx, O[1] + dn, 0.75, '#83986a')
   manto(t, [[948.6, -2084.6], [983, -2069], [984.6, -2101], [979, -2101], [976, -2098], [968, -2095.4], [959.4, -2096.4], [953.6, -2101.5], [951, -2112], [949.5, -2121], [944.8, -2119.4], [944.6, -2115]], '#7a706c', 0.11)
   for (let i = 0; i < 8; i++) { const a = [954 + i * 3.4, -2087.4 + i * 1.5]; m.caja(0.16, 4.4, b + 0.15, b + 0.19, a[0], -a[1], '#ece9e4', 0.9) }
@@ -586,12 +570,12 @@ function aguila(t: Taller) {
 }
 
 export const OBRAS: Obra[] = [
-  { id: 'planetario', centro: [945, -1943], haz: planetario },
-  { id: 'teatro-morelos', centro: [970, -2203], haz: teatro },
-  { id: 'expocentro', centro: [976, -2277], haz: expocentro },
-  { id: 'hotel-cantalagua', centro: [935, -2075], haz: hotel },
-  { id: 'orquidario', centro: [1138, -1909], haz: orquidario },
-  { id: 'salones-plaza-cantera', centro: [1080, -2216], haz: plazaCantera },
-  { id: 'salon-michoacan', centro: [1074, -2274], haz: salonMichoacan },
+  { id: 'planetario', centro: [945, -1943], uso: Uso.vestibulo, haz: planetario },
+  { id: 'teatro-morelos', centro: [970, -2203], uso: Uso.vestibulo, haz: teatro },
+  { id: 'expocentro', centro: [976, -2277], uso: Uso.vestibulo, haz: expocentro },
+  { id: 'hotel-cantalagua', centro: [935, -2075], uso: Uso.cuarto, haz: hotel },
+  { id: 'orquidario', centro: [1138, -1909], uso: Uso.vestibulo, haz: orquidario },
+  { id: 'salones-plaza-cantera', centro: [1080, -2216], uso: Uso.vestibulo, haz: plazaCantera },
+  { id: 'salon-michoacan', centro: [1074, -2274], uso: Uso.vestibulo, haz: salonMichoacan },
   { id: 'fuente-aguila', centro: [-358, -2250], haz: aguila },
 ]

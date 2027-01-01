@@ -2,8 +2,9 @@ import * as THREE from 'three'
 import { BRONCE, HIERRO, Modelo } from '../modelo'
 import { fuenteOctagonal, lados, Lienzo, nivel, piso, type Punto } from '../palacios'
 import { forja } from '../portadas'
-import { labrada, santo, Talla } from '../talla'
-import { cuerpo, type Cuerpo, type Obra, type Taller } from './taller'
+import { labrada, Talla, venera } from '../talla'
+import { Claro, vano } from '../vanos'
+import { cuerpo, tapia, type Cuerpo, type Obra, type Taller } from './taller'
 
 /** Templos del centro: El Carmen y su ex convento, La Cruz, Capuchinas, La Merced y Cristo Rey. Proporciones leídas de fotos publicadas sobre la huella de OSM. */
 const MURO = '#cdb5a3', SILLAR = '#d3b7a4', MARCO = '#dfc9b9', SOMBRA = '#b69c8b', ROJO = '#9a5f52', OSCURO = '#3a302c', CAL = '#eeebe4', MADERA = '#5e3d2a', TECHO = '#b58974', AZOTEA_ROJA = '#a8463f'
@@ -25,13 +26,19 @@ function casco(t: Taller, contorno: Punto[], c: Cuerpo & { techo: string }, clau
     m.bloque(0, m.largo, c.y0 - 3, c.y1 + p, -0.4, 0, c.color)
     if (c.corona) m.bloque(-0.1, m.largo + 0.1, c.y1 + p, c.y1 + p + 0.18, -0.5, 0.1, c.corona)
   })
-  for (const a of c.patios ?? []) for (const q of lados(a, true)) { const m = t.lienzo(k, q); m.bloque(0, m.largo, c.y0 - 0.5, c.y1 + p, -0.3, 0, c.color) }
-  for (const a of claustros) for (const q of lados(a, true)) { const m = t.lienzo(k, q); m.bloque(0, m.largo, c.y1 - 0.1, c.y1 + p, -0.35, -0.02, c.color) }
+  for (const a of c.patios ?? []) tapia(t, k, a, c.y0 - 0.5, c.y1 + p, c.color)
+  for (const a of claustros) tapia(t, k, a, c.y1 - 0.1, c.y1 + p, c.color, 0.35)
   t.losa('cantera', contorno, c.y1, c.techo, [...c.patios ?? [], ...claustros])
+}
+const GALERIA = 3
+/** Piso de un claustro: por encima del terreno y su pasto también bajo las galerías, que salen del anillo. */
+const bajoClaustro = (t: Taller, a: Punto[]) => {
+  const c = [0, 1].map(k => a.reduce((s, p) => s + p[k], 0) / a.length)
+  return Math.max(...a.map(([x, n]) => t.suelo(x + Math.sign(x - c[0]) * GALERIA, n + Math.sign(n - c[1]) * GALERIA))) + 0.35
 }
 /** Patio de arcos sencillo, para claustros que solo se ven desde arriba. `n`: arcos por lado de cada par de lados. */
 function claustro(t: Taller, anillo: Punto[], y: number, alto: number, entre: number, n: [number, number], arriba: 'arcos' | 'ventanas') {
-  const F = 3
+  const F = GALERIA
   piso(t.cantera, anillo, y)
   lados(anillo, true).forEach((q, i) => {
     const l = t.lienzo('cantera', q), m = t.lienzo('liso', q), L = l.largo, k = n[i % 2], w = L / k, v = w - 0.9
@@ -40,7 +47,7 @@ function claustro(t: Taller, anillo: Punto[], y: number, alto: number, entre: nu
       for (let j = 0; j < k; j++) { const c = (j + 0.5) * w; s.holes.push(new THREE.Path().moveTo(c - v / 2, 0.02).lineTo(c - v / 2, h - v / 2).absarc(c, h - v / 2, v / 2, Math.PI, 0, true).lineTo(c + v / 2, 0.02).closePath() as THREE.Path) }
       l.pon(saca(s, 0.5, 5), SILLAR, 0, y0, -0.5)
       m.bloque(-F, L + F, y0, y1 - 0.12, -F - 0.3, -F, CAL)
-      for (let j = 1; j < k; j += 2) l.bloque((j + 0.5) * w - 0.65, (j + 0.5) * w + 0.65, y0, y0 + 2.7, -F, -F + 0.05, MADERA)
+      for (let j = 1; j < k; j += 2) l.claro(Claro.puerta, (j + 0.5) * w, y0, 1.3, 2.7, -F + 0.05, MADERA)
     }
     nivel(y, entre); l.bloque(-F, L + F, y - 1.5, y + 0.1, -F, 0.08, SOMBRA).bloque(-F, L + F, entre - 0.25, entre, -F, -0.5, SOMBRA).cornisa(entre + 0.05, 0.3, 0.25, MARCO)
     if (arriba === 'arcos') { nivel(entre + 0.05, alto); reja(l, 0, L, entre + 0.1, entre + 1, -0.2, 0.5); l.bloque(-F, L + F, alto - 0.25, alto, -F, -0.5, SOMBRA) }
@@ -54,13 +61,11 @@ function claustro(t: Taller, anillo: Punto[], y: number, alto: number, entre: nu
 /** Medio punto con la base al centro; `e` lo ensancha. */
 const medioPunto = (w: number, h: number, e = 0) => new THREE.Shape().moveTo(-w / 2 - e, 0).lineTo(-w / 2 - e, h - w / 2).absarc(0, h - w / 2, w / 2 + e, Math.PI, 0, true).lineTo(w / 2 + e, 0).closePath() as THREE.Shape
 /** Vano de medio punto con jambas y rosca. */
-function arco(l: Lienzo, a: number, y: number, w: number, h: number, o: { f?: number; color?: string; marco?: string; ancho?: number; vuelo?: number; puerta?: boolean } = {}) {
+function arco(l: Lienzo, a: number, y: number, w: number, h: number, o: { f?: number; color?: string; marco?: string; ancho?: number; vuelo?: number; puerta?: boolean; paso?: boolean } = {}) {
   const f = o.f ?? 0, e = o.ancho ?? 0.3, r = w / 2, s = new THREE.Shape()
-  if (o.puerta) {
-    const g = new THREE.ShapeGeometry(medioPunto(w, h), 10), uv = g.attributes.uv
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / w + 0.5, uv.getY(i) / h)
-    l.pon(labrada(g, Talla.puerta), o.color ?? MADERA, a, y, f + 0.04)
-  } else l.pon(new THREE.ShapeGeometry(medioPunto(w, h), 10), o.color ?? OSCURO, a, y, f + 0.04)
+  // Sin color es un hueco: ancho y a pie de calle da a un zaguán; arriba lleva vidriera
+  if (o.puerta || o.paso || !o.color) l.claro(o.puerta ? Claro.porton : o.paso ?? w > 1.95 ? Claro.pasoPunto : Claro.medioPunto, a, y, w, h, f + 0.04, o.color ?? MADERA)
+  else l.pon(new THREE.ShapeGeometry(medioPunto(w, h), 10), o.color, a, y, f + 0.04)
   if (!e) return
   s.moveTo(-r - e, 0).lineTo(-r - e, h - r).absarc(0, h - r, r + e, Math.PI, 0, true).lineTo(r + e, 0).lineTo(r, 0).lineTo(r, h - r).absarc(0, h - r, r, 0, Math.PI, false).lineTo(-r, 0).closePath()
   l.pon(saca(s, o.vuelo ?? 0.14, 8), o.marco ?? MARCO, a, y, f)
@@ -68,14 +73,15 @@ function arco(l: Lienzo, a: number, y: number, w: number, h: number, o: { f?: nu
 /** Ventana chica de convento: hueco, marco de cantera, repisón y guardapolvo. */
 function ventanita(l: Lienzo, a: number, y: number, w: number, h: number, o: { balcon?: boolean; f?: number; barrotes?: boolean } = {}) {
   const f = o.f ?? 0
-  l.bloque(a - w / 2, a + w / 2, y, y + h, f, f + 0.03, OSCURO)
+  l.claro(Claro.ventana, a, y, w, h, f + 0.03, MADERA)
   for (const s of [-1, 1]) l.bloque(a + s * (w / 2 + 0.13) - 0.13, a + s * (w / 2 + 0.13) + 0.13, y, y + h, f, f + 0.12, MARCO)
   l.bloque(a - w / 2 - 0.26, a + w / 2 + 0.26, y + h, y + h + 0.26, f, f + 0.14, MARCO).bloque(a - w / 2 - 0.4, a + w / 2 + 0.4, y - 0.2, y, f, f + 0.24, MARCO).bloque(a - w / 2 - 0.4, a + w / 2 + 0.4, y + h + 0.42, y + h + 0.56, f, f + 0.3, MARCO)
   if (o.barrotes) for (let i = 1; i < 4; i++) l.bloque(a - w / 2 + w * i / 4 - 0.02, a - w / 2 + w * i / 4 + 0.02, y, y + h, f + 0.05, f + 0.09, HIERRO)
   if (o.balcon) l.balcon(a, w + 0.8, y, 0.5)
 }
-function oculo(l: Lienzo, a: number, y: number, r: number, marco = MARCO, color = OSCURO, ry = r) {
-  l.pon(new THREE.CircleGeometry(1, 14).scale(r, ry, 1), color, a, y, 0.04).pon(new THREE.TorusGeometry(1, 0.17 / r, 4, 14).scale(r + 0.12, ry + 0.12, 1), marco, a, y, 0.03)
+function oculo(l: Lienzo, a: number, y: number, r: number, marco = MARCO, color = '', ry = r) {
+  if (color) l.pon(new THREE.CircleGeometry(1, 14).scale(r, ry, 1), color, a, y, 0.04); else l.claro(Claro.oculo, a, y - ry, r * 2, ry * 2, 0.04)
+  l.pon(new THREE.TorusGeometry(1, 0.17 / r, 4, 14).scale(r + 0.12, ry + 0.12, 1), marco, a, y, 0.03)
 }
 /** Muro con huecos de verdad: contorno y arcos [centro, ancho, base, alto] desde el punto (a, y). Por dentro va en sombra. */
 function calado(l: Lienzo, a: number, y: number, contorno: Vec[], huecos: [number, number, number, number][], grueso: number, color: string, f = 0) {
@@ -306,6 +312,7 @@ function camarin(t: Taller) {
 }
 /** Capilla al sur: dos cúpulas rojas detrás de una barda de arcos invertidos. */
 function capilla(t: Taller) {
+  const Y = -2.6, atrio = t.suelo(62.3, 380.4) - Y
   t.aparte(CARMEN[0], CARMEN[1], CARMEN[2], t => {
     const c = t.cantera, k = t.tosco, r = t.liso, x = 1, z = 19.6
     k.caja(9.6, 30.9, -3, 4.7, x + 0.1, 19.7, MURO).caja(14.6, 7.8, -3, 5, x, z, MURO)
@@ -323,7 +330,7 @@ function capilla(t: Taller) {
     r.add(saca(new THREE.Shape().moveTo(-4.1, 0).absellipse(0, 0, 4.1, 1.5, Math.PI, 0, true, 0).closePath() as THREE.Shape, 11.4, 12), ROJO, x, 4.7, 4.5)
     // Costado al atrio: puerta y ventana
     const po = cara(c, x + 0.1, 10, -Math.PI / 2, 4.8, 10)
-    po.vano(6.2, 1.5, 0, 2.8, { marco: MARCO, puerta: true, hoja: MADERA }); ventanita(po, 6.2, 3.4, 1.2, 1); po.pilastra(3, 0, 4.4, 0.5, SILLAR)
+    po.vano(6.2, 1.5, atrio + 0.1, atrio + 3, { marco: MARCO, puerta: true, hoja: MADERA }); ventanita(po, 6.2, 3.4, 1.2, 1); po.pilastra(3, atrio, 4.4, 0.5, SILLAR)
     // Cúpula mayor de la capilla: anillo de cantera, faldón blanco, cuatro lucarnas y cuatro nichos ciegos
     const R = 4.55, y = 7.1
     c.prisma(R + 0.75, 8, 4.7, y, x, z, SILLAR).prisma(R + 1.1, 8, y - 0.1, y + 0.18, x, z, MARCO).prisma(R + 0.95, 8, y - 0.75, y - 0.55, x, z, MARCO)
@@ -362,7 +369,7 @@ function capilla(t: Taller) {
     const l = t.lienzo('cantera', D[0])
     for (const a of [3, 13]) { l.bloque(a - 0.75, a + 0.75, 1.15, 2.65, 0, 0.1, SILLAR); ventanita(l, a, 1.4, 0.95, 1, { f: 0.1, barrotes: true }) }
     oculo(l, 8.6, 2, 0.62, SILLAR); l.bloque(7.1, 7.24, -1, 3.3, 0, 0.12, SOMBRA)
-  }, -2.6)
+  }, Y)
 }
 
 // ---------- Casa de la Cultura ----------
@@ -401,8 +408,8 @@ function cultura(t: Taller) {
   for (const a of [20.4, 24.8, 29.2]) arco(e, a, g(e, a), 3.2, 3.7, { ancho: 0.45, marco: SILLAR })
   for (const l of [s, o, n, e]) for (const a of [4, 14.6, 23, 30]) l.arbotante(a, g(l, a) + 3.9)
   // Claustros interiores
-  CLAUSTROS.forEach((a, i) => { const y = nivel(a, t.suelo); claustro(t, a, y, T - 0.1, y + 5, i ? [5, 3] : [5, 4], 'ventanas') })
-  fuenteOctagonal(t.cantera, [55.4, 419], nivel(CLAUSTROS[0], t.suelo), 1.8, 1)
+  CLAUSTROS.forEach((a, i) => { const y = bajoClaustro(t, a); claustro(t, a, y, T - 0.1, y + 5, i ? [5, 3] : [5, 4], 'ventanas') })
+  fuenteOctagonal(t.cantera, [55.4, 419], bajoClaustro(t, CLAUSTROS[0]), 1.8, 1)
   // Fachadas exteriores, sobrias
   lados(CONVENTO).forEach(p => {
     const l = t.lienzo('cantera', p), [mx, my] = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]
@@ -455,7 +462,7 @@ function cruzMadero(t: Taller) {
     // Cuerpo alto jónico, ventana, nichos con venera y volutas
     l.bloque(a - 4.55, a + 4.55, A, B, -0.3, 0.12, SILLAR).bloque(a - 4.7, a + 4.7, A, 7.25, 0, 0.28, SILLAR).bloque(a - 4.8, a + 4.8, 7.2, 7.35, 0, 0.34, MARCO)
     for (const d of [-4.25, -2.25, 2.25, 4.25]) l.bloque(a + d - 0.25, a + d + 0.25, 7.35, 9.6, 0.12, 0.3, MARCO).bloque(a + d - 0.34, a + d + 0.34, 9.35, 9.65, 0.12, 0.4, MARCO).bloque(a + d - 0.36, a + d + 0.36, 6.3, 7.2, 0.2, 0.4, MARCO)
-    for (const d of [-3.25, 3.25]) { arco(l, a + d, 7.4, 1.1, 2, { f: 0.12, color: SOMBRA, ancho: 0.14, vuelo: 0.1 }); l.pon(labrada(new THREE.CircleGeometry(0.52, 14, 0, Math.PI), Talla.concha), MARCO, a + d, 8.85, 0.2) }
+    for (const d of [-3.25, 3.25]) { arco(l, a + d, 7.4, 1.1, 2, { f: 0.12, color: SOMBRA, ancho: 0.14, vuelo: 0.1 }); l.pon(venera(0.52), MARCO, a + d, 8.85, 0.2) }
     ventanita(l, a, 7.05, 1.9, 2.5, { f: 0.2, barrotes: true })
     l.bloque(a - 4.55, a + 4.55, 9.65, 10.2, 0, 0.24, SILLAR).moldura(a - 4.75, a + 4.75, B + 0.1, 0.42, 0.6, 0.05, MARCO)
     for (const s of [-1, 1]) l.pon(saca(new THREE.Shape().moveTo(0, 0).lineTo(s * 1.3, 0).lineTo(s * 1.3, 0.45).quadraticCurveTo(s * 0.2, 0.5, 0, 3.1).closePath() as THREE.Shape, 0.6), SILLAR, a + s * 4.5, A, -0.45)
@@ -536,7 +543,7 @@ function capuchinas(t: Taller) {
     l.bloque(a - 2.7, a + 2.7, 5.2, 5.7, f, f + 0.62, LABRADA).moldura(a - 2.95, a + 2.95, 6.2, 0.5, 1.05, f, MARCO)
     l.moldura(a - 2.6, a + 2.6, 7.62, 0.28, 0.85, f, MARCO).labra(Talla.tablero, a - 0.95, a + 0.95, 6.3, 7.3, f + 0.03, MARCO)
     l.pon(new THREE.CylinderGeometry(0.62, 0.12, 0.9, 10), LABRADA, a, 7.05, f + 0.3)
-    arco(l, a, 7.62, 1.25, 2.4, { f: f + 0.02, ancho: 0.2 }); for (const g of santo(1.7, 7)) l.pon(g, '#ddd3c8', a, 7.62, f + 0.5)
+    arco(l, a, 7.62, 1.25, 2.4, { f: f + 0.02, ancho: 0.2 }); l.santo(1.7, 'fraile', '#ddd3c8', a, 7.62, f + 0.5)
     l.bloque(a - 2.35, a + 2.35, 10.2, 10.6, f, f + 0.55, LABRADA).moldura(a - 2.6, a + 2.6, 10.95, 0.36, 0.85, f, MARCO)
     l.bloque(a - 0.7, a + 0.7, 10.95, 12.9, f, f + 0.3, LABRADA).nicho(a, 11.25, 0.55, 1.3, 11, f + 0.3, MARCO).moldura(a - 0.9, a + 0.9, 13.15, 0.28, 0.5, f, MARCO)
     for (const d of [-3.6, 3.3]) l.arbotante(a + d, 4.6)
@@ -562,7 +569,7 @@ function torreCapuchinas(t: Taller) {
   const c = t.cantera, x = 6.55, w = 5.6, z = 0.35 - w / 2, H = 12.6, K = '#b18c7b', M = '#c4a190'
   c.caja(w, w, -3, 7.7, x, z, '#cbb1a6').caja(w - 0.4, w - 0.4, 7.7, H, x, z, '#d2bcb0').caja(w + 0.7, w + 0.7, 7.7, 8, x, z, MARCO).caja(w + 0.3, w + 0.3, 7.45, 7.7, x, z, SOMBRA)
   c.caja(w - 0.1, w - 0.1, 11.4, 11.6, x, z, MARCO).caja(w + 0.2, w + 0.2, H - 0.4, H - 0.15, x, z, MARCO).caja(w + 0.6, w + 0.6, H - 0.15, H + 0.12, x, z, MARCO)
-  for (const g of [0, Math.PI / 2]) { const l = cara(c, x, z, g, w / 2, w); l.bloque(2.9, 3.7, 4.1, 5.2, 0, 0.05, OSCURO).bloque(2.75, 3.85, 5.2, 5.4, 0, 0.12, MARCO).bloque(2.9, 3.6, 9.4, 10.4, -0.2, -0.15, OSCURO).bloque(2.75, 3.75, 10.4, 10.6, -0.2, -0.06, MARCO) }
+  for (const g of [0, Math.PI / 2]) { const l = cara(c, x, z, g, w / 2, w); l.hueco(2.9, 3.7, 4.1, 5.2, 0.05, MADERA, Claro.ventana).bloque(2.75, 3.85, 5.2, 5.4, 0, 0.12, MARCO).hueco(2.9, 3.6, 9.4, 10.4, -0.15, MADERA, Claro.ventana).bloque(2.75, 3.75, 10.4, 10.6, -0.2, -0.06, MARCO) }
   // [ancho, base, alto del zócalo, arranque de la cornisa, cima]
   const cuerpos: [number, number, number, number, number][] = [[4.7, H + 0.1, 1.9, 6.4, 8.3], [3.7, H + 8.4, 0.8, 4.2, 5.4]]
   cuerpos.forEach(([w, y, zo, co, al], n) => {
@@ -604,8 +611,8 @@ function torreCapuchinas(t: Taller) {
 function casasPlazoleta(t: Taller) {
   const Y = -11.95, bajo: Punto[] = [[339.7, -484.1], [339.7, -479.5], [322.5, -479.45], [322.5, -491.1], [335.8, -491.1], [335.8, -484.1]], alto: Punto[] = [[322.5, -479.45], [309.1, -479.4], [309, -507], [320.7, -507], [320.8, -491.1], [322.5, -491.1]]
   cuerpo(t, bajo, { y0: Y, y1: Y + 4.6, color: MURO, clase: 'tosco', pretil: 0.5, techo: TECHO, corona: MARCO }); cuerpo(t, alto, { y0: Y, y1: Y + 8.6, color: MURO, clase: 'tosco', pretil: 0.7, techo: TECHO, corona: MARCO })
-  const m = t.lienzo('cantera', [[339.7, -479.45], [309.1, -479.4]]), y = Y + 0.3
-  ventanita(m, 2.4, y + 1.2, 0.6, 1.9); ventanita(m, 6.4, y + 1.8, 0.7, 0.6); m.vano(10.4, 1.1, y + 0.3, y + 2.7, { marco: MARCO, puerta: true, ceja: 'recta' })
+  const m = t.lienzo('cantera', [[339.7, -479.45], [309.1, -479.4]]), y = Y + 0.3, pie = t.suelo(329.3, -478.9) + 0.1
+  ventanita(m, 2.4, y + 1.2, 0.6, 1.9); ventanita(m, 6.4, y + 1.8, 0.7, 0.6); m.vano(10.4, 1.1, pie, pie + 2.9, { marco: MARCO, puerta: true, ceja: 'recta' })
   // Portón de arco rebajado bajo un pretil que se levanta
   m.bloque(13.5, 16.7, y - 1, y + 3.5, 0, 0.14, SILLAR).bloque(13.9, 16.3, y - 1, y + 3, 0.14, 0.18, MADERA).labra(Talla.tablero, 13.9, 16.3, y, y + 3, 0.2, MADERA, 5, 4)
   m.pon(saca(new THREE.Shape().moveTo(-1.8, 0).quadraticCurveTo(-1.5, 0.75, -0.9, 0.7).quadraticCurveTo(0, 1.1, 0.9, 0.7).quadraticCurveTo(1.5, 0.75, 1.8, 0).closePath() as THREE.Shape, 0.4), SILLAR, 15.1, Y + 5.2, -0.3)
@@ -621,7 +628,7 @@ function registro(t: Taller) {
   const Y = -11.35, H = Y + 12.6, E = Y + 6.5, GRIS = '#cdbfb4', BLANCO = '#efefec', hueco: Punto[] = [[362.2, -506.8], [378.9, -506.8], [379, -472.1], [362.2, -472]]
   const ls = lados(REGISTRO), i = ls.findIndex(([p, q]) => p[1] > -461 && q[1] > -461), par = ls[i]
   casco(t, REGISTRO, { y0: Y, y1: H - 0.4, color: BLANCO, techo: TECHO, pretil: 1.2 }, [hueco], [i])
-  claustro(t, hueco, nivel(hueco, t.suelo), H - 0.5, E, [4, 8], 'arcos')
+  claustro(t, hueco, bajoClaustro(t, hueco), H - 0.5, E, [4, 8], 'arcos')
   const l = t.lienzo('cantera', par), m = t.lienzo('liso', par), L = l.largo
   m.bloque(0, L, Y - 3, H + 1.2, -0.5, 0, BLANCO)
   l.bloque(0, L, Y - 3, Y + 1.15, 0, 0.24, GRIS).bloque(0, L, Y + 3.9, Y + 4.1, 0, 0.1, GRIS).bloque(0, L, E - 0.3, E, 0, 0.28, GRIS).bloque(0, L, E - 0.75, E - 0.6, 0, 0.14, GRIS).bloque(0, L, H - 3.3, H - 3.15, 0, 0.1, GRIS)
@@ -631,9 +638,9 @@ function registro(t: Taller) {
   for (const a of cortes) { const q = Math.min(L - 0.45, Math.max(0.45, a)); l.bloque(q - 0.42, q + 0.42, Y + 1.15, H - 1, 0, 0.2, GRIS).bloque(q - 0.55, q + 0.55, Y - 3, Y + 1.15, 0, 0.36, GRIS).bloque(q - 0.5, q + 0.5, H, H + 1.3, -0.4, 0.12, GRIS) }
   const eje = (a: number, solo: boolean, bajo = true) => {
     // Abajo, arco entre ménsulas; arriba, medio punto con cabeza en la clave o arco rebajado con cornisa
-    if (bajo) arco(l, a, Y + 1.3, 1.35, 3.1, { ancho: 0.3, marco: GRIS, color: '#4a342a' })
+    if (bajo) arco(l, a, Y + 1.3, 1.35, 3.1, { ancho: 0.3, marco: GRIS, paso: false })
     if (bajo) for (const s of [-1, 1]) l.bloque(a + s * 0.95 - 0.2, a + s * 0.95 + 0.2, Y + 3.4, Y + 4.2, 0, 0.3, GRIS)
-    arco(l, a, E + 0.1, 1.3, solo ? 3.5 : 3.1, { ancho: 0.3, marco: GRIS, color: '#4a342a' })
+    arco(l, a, E + 0.1, 1.3, solo ? 3.5 : 3.1, { ancho: 0.3, marco: GRIS, paso: false })
     l.bloque(a - 0.04, a + 0.04, E + 0.1, E + 2.6, 0.04, 0.09, '#8a6a52').bloque(a - 0.62, a + 0.62, E + 2.35, E + 2.45, 0.04, 0.09, '#8a6a52')
     if (solo) l.labra(Talla.escudo, a - 0.35, a + 0.35, E + 3.3, E + 4.2, 0.36, GRIS).bloque(a - 0.35, a + 0.35, E + 3.3, E + 4.2, 0, 0.34, GRIS).balcon(a, 2, E + 0.05, 0.6)
     else l.moldura(a - 1.1, a + 1.1, E + 3.75, 0.28, 0.4, 0, GRIS)
@@ -676,7 +683,7 @@ function merced(t: Taller) {
       estipite(c, a - 4.9 + s * 1.2, 0.45, 6.9, 10.4, 0.42); l.labra(Talla.hojas, a + s * 1.75 - 0.25, a + s * 1.75 + 0.25, 7.1, 10, 0.18, MARCO, 1, 4)
     }
     l.moldura(a - 1.5, a + 1.5, 6, 0.4, 0.9, 0.1, MARCO).bloque(a - 1.8, a + 1.8, 6.6, 6.9, 0.1, 0.75, MARCO).pon(new THREE.CylinderGeometry(0.5, 0.15, 0.6, 8), MARCO, a, 6.35, 0.5)
-    l.bloque(a - 0.62, a + 0.62, 7.1, 9.7, 0.1, 0.19, OSCURO).bloque(a - 0.8, a + 0.8, 9.7, 9.95, 0.1, 0.3, MARCO); for (const d of [-0.3, 0, 0.3]) l.bloque(a + d - 0.02, a + d + 0.02, 7.1, 9.7, 0.22, 0.26, HIERRO)
+    l.hueco(a - 0.62, a + 0.62, 7.1, 9.7, 0.19, MADERA, Claro.ventana).bloque(a - 0.8, a + 0.8, 9.7, 9.95, 0.1, 0.3, MARCO); for (const d of [-0.3, 0, 0.3]) l.bloque(a + d - 0.02, a + d + 0.02, 7.1, 9.7, 0.22, 0.26, HIERRO)
     l.moldura(a - 1.75, a + 1.75, 10.85, 0.42, 0.95, 0.1, MARCO)
     l.nicho(a, 11.7, 0.85, 1.9, 6, 0.15, MARCO)
     for (const s of [-1, 1]) l.bloque(a + s * 0.8 - 0.15, a + s * 0.8 + 0.15, 11.6, 13.9, 0.15, 0.4, MARCO)
@@ -716,7 +723,7 @@ function merced(t: Taller) {
   // Convento: cuerpo sobrio alrededor de un patio
   const P: Punto[] = [[-513, 20.5], [-496, 20.2], [-495.7, 34], [-512.8, 34.3]], T = Y + 9.6
   casco(t, MERCED, { y0: Y - 1, y1: T, color: MURO, clase: 'tosco', pretil: 0.7, techo: '#a8968a', corona: MARCO }, [P])
-  claustro(t, P, nivel(P, t.suelo), T - 0.1, nivel(P, t.suelo) + 5, [5, 4], 'ventanas')
+  claustro(t, P, bajoClaustro(t, P), T - 0.1, bajoClaustro(t, P) + 5, [5, 4], 'ventanas')
   const l = t.lienzo('cantera', lados(MERCED).find(([p, q]) => p[0] > -482 && q[0] > -482)!)
   // Seis ejes desiguales, contados del sur en el alzado medido; la puerta cae en el cuarto
   l.bloque(0, l.largo, Y + 4.75, Y + 4.95, 0, 0.12, MARCO).bloque(11, 12.7, Y - 1, T + 0.7, 0, 0.1, MURO)
@@ -725,7 +732,7 @@ function merced(t: Taller) {
   })
   l.bloque(19.4, 21, Y - 1, Y + 3.4, 0, 0.05, MADERA).labra(Talla.puerta, 19.4, 21, Y, Y + 3.4, 0.07, MADERA).bloque(19.05, 21.35, Y + 3.4, Y + 3.8, 0, 0.2, MARCO).moldura(18.9, 21.5, Y + 4.1, 0.25, 0.35, 0, MARCO)
   for (const a of [19.2, 21.2]) l.bloque(a - 0.2, a + 0.2, Y - 1, Y + 3.4, 0, 0.18, MARCO)
-  l.bloque(33, 34.5, Y - 1, Y + 3.2, 0, 0.05, MADERA)
+  l.hueco(33, 34.5, Y, Y + 3.2, 0.05, MADERA, Claro.puerta)
   for (const a of [6, 17.6, 27, 32]) l.gargola(a, T - 0.1)
   // Atrio angosto, cerrado con reja entre pilares claros de obelisco y bola
   firme(t, [[-521, 49.2], [-481.4, 49], [-481.4, 57.4], [-521, 57.8]], '#c3aea0'); firme(t, [[-486, 39.4], [-480.9, 39.4], [-481.4, 49.2], [-486, 49.2]], '#c3aea0')
@@ -746,7 +753,7 @@ function torreMerced(t: Taller) {
   const c = t.cantera, x = 6.7, z = -1.7, w = 4.7
   t.tosco.caja(w, w, -3, 9.4, x, z, MURO); c.caja(w - 0.16, w - 0.16, 9.4, 14, x, z, SILLAR)
   c.caja(w + 0.45, w + 0.45, 9.25, 9.5, x, z, MARCO).caja(w + 0.5, w + 0.5, 13.95, 14.2, x, z, MARCO).caja(w + 0.2, w + 0.2, 13.75, 13.95, x, z, MARCO).caja(w - 0.35, w - 0.35, 14.2, 15, x, z, SILLAR)
-  for (const g of [0, Math.PI / 2, -Math.PI / 2]) { const l = cara(c, x, z, g, w / 2, w); for (const y of [7.5, 11.2]) { const f = y > 9 ? -0.08 : 0; l.bloque(w / 2 - 0.27, w / 2 + 0.27, y, y + 0.6, f, f + 0.04, OSCURO) } }
+  for (const g of [0, Math.PI / 2, -Math.PI / 2]) { const l = cara(c, x, z, g, w / 2, w); for (const y of [7.5, 11.2]) { const f = y > 9 ? -0.08 : 0; l.hueco(w / 2 - 0.27, w / 2 + 0.27, y, y + 0.6, f + 0.04, MADERA, Claro.ventana) } }
   arco(cara(c, x, z, 0, w / 2, w), w / 2, 2.5, 1.2, 1.8, { ancho: 0.28 })
   const cuerpos: [number, number, number, number, number][] = [[4.2, 15, 19.8, 1.35, 3.3], [3.7, 20.8, 25.4, 1.15, 2.8]]
   cuerpos.forEach(([w, y0, y1, v, h], n) => {
@@ -783,7 +790,7 @@ function cristoRey(t: Taller) {
     // Torres truncas de mampostería, con tres ventanas chicas
     for (const s of [-1, 1]) {
       c.caja(4.7, 5.4, -3, 14.2, s * 11.55, -2.4, PALIDA); c.caja(5.1, 5.8, 14.2, 14.5, s * 11.55, -2.4, M).caja(4.9, 5.6, 13.75, 13.9, s * 11.55, -2.4, M).caja(4.2, 4.9, 14.5, 14.56, s * 11.55, -2.4, '#b8afa4')
-      for (const y of [2.9, 6.9, 10.9]) l.bloque(O + s * 11.6 - 0.3, O + s * 11.6 + 0.3, y, y + 0.9, 0.3, 0.34, OSCURO).bloque(O + s * 11.6 - 0.42, O + s * 11.6 + 0.42, y + 0.9, y + 1.08, 0.3, 0.4, M)
+      for (const y of [2.9, 6.9, 10.9]) l.hueco(O + s * 11.6 - 0.3, O + s * 11.6 + 0.3, y, y + 0.9, 0.34, MADERA, Claro.ventana).bloque(O + s * 11.6 - 0.42, O + s * 11.6 + 0.42, y + 0.9, y + 1.08, 0.3, 0.4, M)
       // Contrafuertes altos con remate
       c.caja(1.65, 3, -3, 14.4, s * 5.25, -0.2, PALIDA); c.caja(2.1, 3.4, 14.4, 14.8, s * 5.25, -0.2, M).caja(1.85, 3.2, 14.1, 14.4, s * 5.25, -0.2, M).caja(1.1, 1.1, 14.8, 15.4, s * 5.25, 0.5, M); perillon(c, s * 5.25, 0.5, 15.3, 1.9, M)
       // Franjas rojas a los lados de cada portada
@@ -800,10 +807,10 @@ function cristoRey(t: Taller) {
       l.bloque(O - w, O + w, y1 - 0.9, y1 - 0.4, 0.2, 0.42, M).moldura(O - w - 0.2, O + w + 0.2, y1, 0.42, 0.75, 0.2, M)
       for (const s of [-1, 1]) {
         const a = O + s * 2.88, y = y0 ? 9 : 1.6
-        arco(l, a, y, 0.95, y0 ? 2.3 : 2.7, { f: 0.25, color: SOMBRA, ancho: 0.16, vuelo: 0.12, marco: M }); l.pon(labrada(new THREE.CircleGeometry(0.46, 14, 0, Math.PI), Talla.concha), M, a, y + (y0 ? 1.82 : 2.22), 0.32).moldura(a - 0.7, a + 0.7, y, 0.25, 0.4, 0.25, M).labra(Talla.escudo, a - 0.55, a + 0.55, y0 ? 7.8 : 4.75, y0 ? 8.6 : 5.6, 0.28, M)
+        arco(l, a, y, 0.95, y0 ? 2.3 : 2.7, { f: 0.25, color: SOMBRA, ancho: 0.16, vuelo: 0.12, marco: M }); l.pon(venera(0.46), M, a, y + (y0 ? 1.82 : 2.22), 0.32).moldura(a - 0.7, a + 0.7, y, 0.25, 0.4, 0.25, M).labra(Talla.escudo, a - 0.55, a + 0.55, y0 ? 7.8 : 4.75, y0 ? 8.6 : 5.6, 0.28, M)
       }
     }
-    arco(l, O, 0, 3, 4.7, { f: 0.27, color: '#33302e', ancho: 0.4, vuelo: 0.2, marco: M }); for (let i = 1; i < 9; i++) l.bloque(O - 1.5 + i / 3 - 0.02, O - 1.5 + i / 3 + 0.02, 0, 3.6, 0.32, 0.36, HIERRO)
+    arco(l, O, 0, 3, 4.7, { f: 0.27, paso: true, ancho: 0.4, vuelo: 0.2, marco: M }); for (let i = 1; i < 9; i++) l.bloque(O - 1.5 + i / 3 - 0.02, O - 1.5 + i / 3 + 0.02, 0, 3.6, 0.32, 0.36, HIERRO)
     l.bloque(O - 1.5, O + 1.5, 3.2, 3.28, 0.32, 0.38, HIERRO).labra(Talla.friso, O - 1.6, O + 1.6, 5.75, 6.15, 0.43, M, 4)
     l.bloque(O - w, O + w, 6.6, 8.3, 0.2, 0.3, K).bloque(O - w, O + w, 8.2, 8.35, 0.2, 0.42, M); ventanita(l, O, 8.8, 1.35, 2.6, { f: 0.27, barrotes: true })
     // Tercer cuerpo: el vano central deja ver el cielo
@@ -811,7 +818,7 @@ function cristoRey(t: Taller) {
     s.holes.push(new THREE.Path(v2([[-0.6, 1.5], [0.6, 1.5], [0.6, 3.5], [-0.6, 3.5]])))
     l.pon(saca(s, 0.9), K, O, 13.3, -0.65).bloque(O - 0.85, O - 0.6, 14.65, 17, 0.2, 0.36, M).bloque(O + 0.6, O + 0.85, 14.65, 17, 0.2, 0.36, M).bloque(O - 0.85, O + 0.85, 16.8, 17.05, 0.2, 0.38, M).bloque(O - 0.95, O + 0.95, 14.6, 14.8, 0.2, 0.42, M)
     for (const d of [-3.5, -1.7, 1.7, 3.5]) l.bloque(O + d - 0.22, O + d + 0.22, 14.3, 17.3, 0.25, 0.42, M).bloque(O + d - 0.3, O + d + 0.3, 13.3, 14.3, 0.25, 0.52, M)
-    for (const d of [-2.6, 2.6]) { arco(l, O + d, 14.6, 0.8, 1.8, { f: 0.25, color: SOMBRA, ancho: 0.13, vuelo: 0.1, marco: M }); l.pon(labrada(new THREE.CircleGeometry(0.39, 12, 0, Math.PI), Talla.concha), M, O + d, 16, 0.31) }
+    for (const d of [-2.6, 2.6]) { arco(l, O + d, 14.6, 0.8, 1.8, { f: 0.25, color: SOMBRA, ancho: 0.13, vuelo: 0.1, marco: M }); l.pon(venera(0.39), M, O + d, 16, 0.31) }
     c.caja(8.3, 1.7, 17.75, 18.2, 0, 0.1, M).caja(8, 1.3, 17.5, 17.75, 0, 0.1, M)
     // Remate curvo con óculo radiante y corona
     const r = new THREE.Shape().moveTo(-3.6, 0).lineTo(3.6, 0).lineTo(3.5, 0.35).quadraticCurveTo(2.15, 0.7, 2, 3.2).lineTo(-2, 3.2).quadraticCurveTo(-2.15, 0.7, -3.5, 0.35).closePath() as THREE.Shape
@@ -828,7 +835,7 @@ function cristoRey(t: Taller) {
     p.bloque(0, X, -4, -0.16, 0, 0.12, R); m.caja(0.12, 5.7, -4, -0.16, -13.96, 3.2, R)
     p.pon(saca(new THREE.Shape(v2([[0, 0], [3.7, -2.8], [3.7, -4], [0, -4]])), 0.12), R, X, -0.16, 0)
     q.bloque(-0.12, X, -0.16, 0.02, -0.3, 0.2, M); c.caja(0.4, 5.6, -0.16, 0.02, -13.9, 3.1, M)
-    for (const a of [10, 15.7, 21.8]) q.bloque(a - 0.5, a + 0.5, -1.45, -0.45, 0.12, 0.2, M).bloque(a - 0.25, a + 0.25, -1.2, -0.7, 0.2, 0.23, OSCURO)
+    for (const a of [10, 15.7, 21.8]) q.bloque(a - 0.5, a + 0.5, -1.45, -0.45, 0.12, 0.2, M).hueco(a - 0.25, a + 0.25, -1.2, -0.7, 0.23, MADERA, Claro.ventana)
     for (let i = 0; i < n; i++) c.caja(h1, 2.85, -4, -0.2 * (i + 1), 9.4 + (i + 0.5) * h1, 4.55, i % 2 ? '#c8ad9b' : SILLAR)
     reja(q, 0, X, 0.02, 1.05, 0, 0.24); reja(cara(c, -13.9, 3.2, -Math.PI / 2, 0, 5.6), 0, 5.6, 0.02, 1.05, 0, 0.24); reja(q, X, 27.8, 0.02, 1.05, -2.95, 0.24)
     // Barandal que baja con la escalera
@@ -847,7 +854,7 @@ function lateral(c: Modelo, l: Lienzo, a: number, K: string, M: string) {
     l.bloque(a - w, a + w, y1 - 0.5, y1 - 0.3, 0.1, 0.3, M).moldura(a - w - 0.12, a + w + 0.12, y1, 0.3, 0.55, 0.1, M)
     if (y0) l.bloque(a - w, a + w, y0 + 0.75, y0 + 0.9, 0.1, 0.28, M)
   }
-  arco(l, a, 0, 1.7, 3.3, { f: 0.17, color: '#33302e', ancho: 0.22, vuelo: 0.14, marco: M }); ventanita(l, a, 6.2, 0.95, 1.8, { f: 0.16, barrotes: true })
+  arco(l, a, 0, 1.7, 3.3, { f: 0.17, paso: true, ancho: 0.22, vuelo: 0.14, marco: M }); ventanita(l, a, 6.2, 0.95, 1.8, { f: 0.16, barrotes: true })
   l.labra(Talla.cristo, a - 0.42, a + 0.42, 10.7, 12.3, 0.2, M).bloque(a - 0.6, a - 0.42, 10.55, 12.45, 0.15, 0.3, M).bloque(a + 0.42, a + 0.6, 10.55, 12.45, 0.15, 0.3, M).bloque(a - 0.6, a + 0.6, 12.3, 12.48, 0.15, 0.32, M).bloque(a - 0.6, a + 0.6, 10.5, 10.68, 0.15, 0.32, M)
   l.pon(saca(new THREE.Shape(v2([[-0.95, 0], [0.95, 0], [0.7, 0.55], [0.3, 0.95], [-0.3, 0.95], [-0.7, 0.55]])), 0.5), K, a, 13.2, -0.35)
   const [x, z] = l.en(a, -0.05); perillon(c, x, z, 14.1, 0.9, M)
@@ -863,12 +870,12 @@ function anexo(t: Taller) {
   for (const y of [1.4, 2.9]) l.bloque(a - 1.3, a + 1.3, y, y + 0.06, 0.1, 0.15, HIERRO)
   for (const s of [-1, 1]) {
     l.bloque(a + s * 2.05 - 0.33, a + s * 2.05 + 0.33, 0, 5, 0, 0.3, MARCO).labra(Talla.tablero, a + s * 2.05 - 0.26, a + s * 2.05 + 0.26, 0.7, 2.9, 0.31, MARCO).labra(Talla.tablero, a + s * 2.05 - 0.26, a + s * 2.05 + 0.26, 3.3, 4.7, 0.31, MARCO).bloque(a + s * 2.05 - 0.42, a + s * 2.05 + 0.42, 2.95, 3.2, 0, 0.42, MARCO)
-    for (const g of santo(1, s + 4)) l.pon(g, MARCO, a + s * 2.05, 5.85, 0.3)
+    l.santo(1, s > 0 ? 'fraile' : 'libro', MARCO, a + s * 2.05, 5.85, 0.3)
   }
   l.bloque(a - 2.4, a + 2.4, 5, 5.4, 0, 0.3, SILLAR).moldura(a - 2.75, a + 2.75, 5.85, 0.45, 0.6, 0, MARCO)
   // Ventana mixtilínea dentro de su marco cuadrado
   l.bloque(a - 1.05, a + 1.05, 6, 8, 0, 0.12, MARCO)
-  l.pon(new THREE.ShapeGeometry(new THREE.Shape(v2([[-0.45, 0], [0.45, 0], [0.45, 0.2], [0.65, 0.2], [0.65, 0.95], [0.45, 1.1], [0.3, 1.35], [-0.3, 1.35], [-0.45, 1.1], [-0.65, 0.95], [-0.65, 0.2], [-0.45, 0.2]]))), OSCURO, a, 6.25, 0.15)
+  l.pon(vano(new THREE.ShapeGeometry(new THREE.Shape(v2([[-0.45, 0], [0.45, 0], [0.45, 0.2], [0.65, 0.2], [0.65, 0.95], [0.45, 1.1], [0.3, 1.35], [-0.3, 1.35], [-0.45, 1.1], [-0.65, 0.95], [-0.65, 0.2], [-0.45, 0.2]]))), Claro.vitral, 1.3, 1.35), MADERA, a, 6.25, 0.15)
 }
 
 export const OBRAS: Obra[] = [

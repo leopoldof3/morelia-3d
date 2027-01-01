@@ -22,7 +22,7 @@ from shapely.prepared import prep
 import faltantes
 import zonas
 from trazo import AVENIDAS, SIN, de_avenidas
-from zona import BLOQUE, ESTE, KX, KY, LAT0, LON0, NORTE, OESTE, OUT, RAW, SUR, hechos
+from zona import BLOQUE, CAJA, ESTE, KX, KY, LAT0, LON0, NORTE, OESTE, OUT, RAW, SUR, guarda_cajas, hechos
 
 ROOT = RAW.parents[2]
 AREA = box(OESTE, SUR, ESTE, NORTE)
@@ -306,7 +306,7 @@ ci, cj = ((pt - [OESTE, SUR]) // BLOQUE).astype(int).T
 clave = ci * 1000 + cj + 100
 usa = np.flatnonzero((area > 22) & np.isfinite(w * h * f))
 usa = usa[np.lexsort((-area[usa], clave[usa]))]
-caja = np.zeros(len(usa), np.dtype([("x", "<u2"), ("y", "<u2"), ("w", "<u2"), ("d", "<u2"), ("h", "u1"), ("a", "u1"), ("t", "u1"), ("s", "u1")]))
+caja = np.zeros(len(usa), np.dtype(CAJA))
 caja["x"], caja["y"] = ((centro[usa] - [OESTE, SUR]) * 2).round().clip(0, 65535).T
 caja["w"], caja["d"] = (w * f * 10)[usa].clip(0, 65535), (h * f * 10)[usa].clip(0, 65535)
 caja["h"] = (alto[usa] * 2).clip(4, 255)
@@ -505,7 +505,7 @@ for (i, j), b in bloques.items():
     if firme := zonas.firme(OESTE + (i + 0.5) * BLOQUE, SUR + (j + 0.5) * BLOQUE):
         b["f"] = firme
     vuelca(f"bloques/{i}_{j}.json", b)
-caja.tofile(OUT / "lejos.bin")
+guarda_cajas(caja)
 with ThreadPoolExecutor(3) as hilos:
     list(hilos.map(lambda v: v[0].resize(v[1], Image.LANCZOS).save(OUT / v[2], quality=v[3], method=6),
                    [(foto, (4096, 3165), "suelo.webp", 74), (foto, (2048, 1583), "suelo-chico.webp", 74), (Image.fromarray(luz), (2048, 1583), "luces.webp", 60)]))

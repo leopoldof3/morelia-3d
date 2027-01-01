@@ -1,7 +1,8 @@
 import * as THREE from 'three'
+import { Uso } from '../cristal'
 import { azar } from '../datos'
+import { desde, yergue } from '../esculturas'
 import type { Modelo } from '../modelo'
-import { palma } from '../oriente'
 import { lados, type Lienzo, type Punto } from '../palacios'
 import { cuerpo, type Clase, type Obra, type Taller } from './taller'
 
@@ -86,7 +87,7 @@ const LETRAS: Record<string, number[][]> = {
   P: [[0, 0, 0, 6], [0, 6, 4, 6], [4, 6, 4, 3], [4, 3, 0, 3]], R: [[0, 0, 0, 6], [0, 6, 4, 6], [4, 6, 4, 3], [4, 3, 0, 3], [1.8, 3, 4, 0]], S: [[4, 6, 0, 6], [0, 6, 0, 3], [0, 3, 4, 3], [4, 3, 4, 0], [4, 0, 0, 0]],
   T: [[0, 6, 4, 6], [2, 6, 2, 0]], U: [[0, 6, 0, 0], [0, 0, 4, 0], [4, 0, 4, 6]], V: [[0, 6, 2, 0], [2, 0, 4, 6]], Z: [[0, 6, 4, 6], [4, 6, 0, 0], [0, 0, 4, 0]],
 }
-LETRAS.Í = [...LETRAS.I, [1.8, 7, 2.8, 7.8]]; LETRAS.Ó = [...LETRAS.O, [1.6, 7, 2.8, 7.8]]
+LETRAS.Á = [...LETRAS.A, [1.8, 7, 2.8, 7.8]]; LETRAS.Í = [...LETRAS.I, [1.8, 7, 2.8, 7.8]]; LETRAS.Ó = [...LETRAS.O, [1.6, 7, 2.8, 7.8]]
 /** Letras sueltas de barras, centradas en el renglón. */
 function rotulo(texto: string, h: number, pon: Pon) {
   const u = h / 6, paso = u * 5.6, L = paso * texto.length - u * 1.6
@@ -98,30 +99,6 @@ function rotulo(texto: string, h: number, pon: Pon) {
 
 // ── Jardín y gente de bronce ──────────────────────────────────────
 
-/** Copa con bultos, para que no se lea como esfera; `cubo` la deja podada en bloque. */
-function copa(r: number, h: number, semilla: number, cubo: boolean, d = 2) {
-  const g = new THREE.IcosahedronGeometry(1, d), p = g.attributes.position, e = cubo ? 0.62 : 0.95
-  for (let i = 0; i < p.count; i++) {
-    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)], f = (Math.abs(x) ** (2 / e) + Math.abs(y) ** (2 / e) + Math.abs(z) ** (2 / e)) ** (-e / 2) * (1 + 0.1 * Math.sin(x * 9 + y * 7 + semilla) * Math.cos(z * 8 - y * 5) + 0.05 * Math.sin(y * 17 + x * 13 + z * 11))
-    p.setXYZ(i, x * f, y * f, z * f)
-    const n = new THREE.Vector3(x + 0.4 * Math.cos(x * 9 + y * 6), y + 0.25 * Math.sin(y * 15 + x * 12), z - 0.4 * Math.sin(z * 9 - y * 5)).normalize()
-    g.attributes.normal.setXYZ(i, n.x, n.y, n.z)
-  }
-  return g.scale(r, h, r)
-}
-/** Ficus podado en bloque con el tronco encalado. */
-function ficus(t: Taller, x: number, n: number, h: number, r: number) {
-  const b = t.suelo(x, n), alto = h * 0.29
-  t.liso.prisma(0.2, 7, b - 0.4, b + 1.4, x, -n, '#e9e5dc').prisma(0.17, 7, b + 1.3, b + h - alto * 1.4, x, -n, '#7a6248')
-  for (const i of rango(3)) t.liso.add(palo([x, n, b + h - alto * 2.3], [x + Math.cos(i * 2.1) * r * 0.5, n + Math.sin(i * 2.1) * r * 0.5, b + h - alto * 1.3], 0.13, 0.08, 5), '#7a6248')
-  t.liso.add(copa(r, alto, x, true), ['#7f9364', '#738758', '#8a9d6c'][Math.abs(Math.round(x)) % 3], x, b + h - alto, -n)
-}
-/** Ciprés alto y cerrado. */
-function cipres(t: Taller, x: number, n: number, h: number, r: number) {
-  const b = t.suelo(x, n)
-  t.liso.prisma(0.25, 6, b - 0.5, b + 1.2, x, -n, '#6f5b46')
-  for (const [y, k, a] of [[0.36, 1, 0.33], [0.6, 0.78, 0.28], [0.82, 0.42, 0.18]]) t.liso.add(copa(r * k, h * a, x + y, false), ['#4d6245', '#465a3f', '#54694a'][Math.round(y * 10) % 3], x, b + h * y, -n)
-}
 /** Seto recortado a lo largo de una línea. */
 function seto(t: Taller, linea: Punto[], ancho: number, alto: number, color = SETO) {
   linea.slice(1).forEach((q, i) => { const p = linea[i], h = (c: Punto): P3 => [...c, t.suelo(...c) + alto / 2 - 0.15]; viga(t.liso, h(p), h(q), ancho, alto + 0.3, color) })
@@ -183,20 +160,6 @@ function pano(t: Taller, lado: Lado, o: Pano) {
 
 // ── Monumento a Lázaro Cárdenas ───────────────────────────────────
 
-/** Hombre de traje, de pie, de 1.75 de alto: mano derecha recargada y sombrero en la izquierda. */
-function general(): THREE.BufferGeometry[] {
-  const saco = new THREE.LatheGeometry([[0.2, 0.74], [0.215, 0.8], [0.2, 1], [0.205, 1.2], [0.225, 1.36], [0.19, 1.45], [0.08, 1.5], [0.07, 1.56]].map(p => new THREE.Vector2(...p)), 16).scale(1.12, 1, 0.68)
-  const e = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 12, 9).scale(sx, sy, sz).translate(x, y, z)
-  return [
-    saco, e(0.1, 0, 1.65, 0.02, 0.85, 1.2, 1), e(0.103, 0, 1.68, -0.005, 0.88, 1.12, 1), e(0.02, 0, 1.64, 0.125),
-    ...[-1, 1].flatMap(s => [palo([s * 0.12, -0.02, 0.05], [s * 0.095, 0, 0.8], 0.075, 0.105, 10), e(0.085, s * 0.13, 0.05, 0.08, 0.8, 0.62, 1.75)]),
-    palo([-0.22, 0, 1.4], [-0.4, -0.02, 1.2], 0.08, 0.062, 9), palo([-0.4, -0.02, 1.2], [-0.66, -0.06, 1.12], 0.062, 0.045, 9), e(0.05, -0.7, 1.11, 0.07, 1.3, 0.7, 1),
-    palo([0.22, 0, 1.4], [0.31, 0, 1.1], 0.08, 0.062, 9), palo([0.31, 0, 1.1], [0.33, -0.08, 0.82], 0.062, 0.045, 9), e(0.05, 0.33, 0.78, 0.09),
-    e(0.075, -0.225, 1.39, 0), e(0.075, 0.225, 1.39, 0),
-    new THREE.CylinderGeometry(0.2, 0.2, 0.025, 18).rotateZ(Math.PI / 2 - 0.2).rotateY(-0.5).translate(0.4, 0.66, 0.1), new THREE.SphereGeometry(0.11, 12, 6, 0, 6.3, 0, 1.6).rotateZ(-Math.PI / 2 - 0.2).rotateY(-0.5).translate(0.41, 0.66, 0.1),
-    new THREE.BoxGeometry(0.05, 0.26, 0.02).translate(0, 1.33, 0.142),
-  ]
-}
 const PLAZA: Punto[] = [[-1566.2, -32.8], [-1512, -29], [-1487, -27.4], [-1502.9, -39.8], [-1551.3, -89.8], [-1576.4, -110.9], [-1584.4, -109.3], [-1595.4, -99], [-1596.9, -93.6], [-1585.9, -64.7], [-1573.6, -37.9]]
 function obelisco(t: Taller) {
   const C: Punto = [-1564.5, -69], G = 48, W = ejes(C, G), ALTO = 0.42, b = t.suelo(...C) + ALTO, PIEDRA = '#a88b7b', NEGRA = '#4b4644', CONCRETO = '#b9b4aa'
@@ -231,22 +194,21 @@ function obelisco(t: Taller) {
       for (const x of [-1.8, 1.8]) for (let z = -1.8; z < 1.75;) { const w = 0.5 + r() * 0.6, z1 = Math.min(z + w, 1.8), g = 0.16 + r() * 0.28; if (x < 0 || f > 9) m.caja(g, z1 - z - 0.05, y0 + 0.03, y0 + h - 0.03, x, (z + z1) / 2, tono[Math.floor(r() * 5)]); z = z1 }
       if (f < 6) for (let a = 3.95 + (f % 2) * 0.3; a < 9.3;) { const w = 0.6 + r() * 0.7, a1 = Math.min(a + w, 9.4); if (a1 - a > 0.2) m.caja(a1 - a - 0.04, 0.1, y0 + 0.02, Math.min(y0 + h - 0.02, y + 2.78), (a + a1) / 2, 1.75 + (a - 3.9) * 0.036 + 0.03, tono[Math.floor(r() * 5)]); a = a1 }
     }
-    rotulo('LAZARO CARDENAS', 0.27, (g, a, h) => m.add(g, '#5a4136', a, y + 4.55 + h, 1.9))
+    rotulo('LÁZARO CÁRDENAS', 0.27, (g, a, h) => m.add(g, '#5a4136', a, y + 4.55 + h, 1.9))
     // Fuste de concreto: se adelgaza hacia arriba y lleva una canal a todo lo alto en dos caras
     const y0 = y + T + 0.1, y1 = y0 + 25, a = 1.6, c = 1.25
     for (const z of [-1, 1]) tronco(s.muro, caja4(-a, a, z * 0.3, z * a, y0), caja4(-c, c, z * 0.24, z * c, y1).map(p => [p[0], p[1], y1 + p[0] * 0.18] as P3), CONCRETO, '#a5a096')
     tronco(s.muro, caja4(-a + 0.42, a - 0.42, -0.3, 0.3, y0), caja4(-c + 0.36, c - 0.36, -0.24, 0.24, y1 - 0.1), '#847e74')
     s.liso.prisma(0.06, 5, y1, y1 + 0.75, 0, 0, '#4b4644', 0.02)
-    // Estatua de bronce
-    for (const g of general()) s.liso.add(g.scale(2.38, 2.38, 2.38), BRONCE, 7.4, y + 2.86, 0.7)
     s.liso.caja(1.7, 1.3, y + 2.8, y + 2.9, 7.4, 0.8, BRONCE)
   }, b)
+  yergue('cardenas', ...desde(...C, G, 7.4, 0.8), b + 3.85, 180 - G, 2.4)
   // Jardineras, ficus podados, bancas y parada de autobús
   for (const p of [[-1554.8, -40.8], [-1581.4, -100.1]] as Punto[]) { t.liso.prisma(2.6, 6, b - 1, b + 0.55, p[0], -p[1], '#cdbcb0').prisma(2.3, 6, b, b + 0.62, p[0], -p[1], '#8a9f66'); mata(t, ...p, 1.1, '#6f8a52', b + 0.5) }
-  for (const i of rango(9)) { const p = i < 8 ? entre([-1572.6, -43.5], [-1593.2, -90], i / 7) : [-1558.5, -36.4] as Punto; ficus(t, ...p, 4.9 + i % 3 * 0.2, 2.1); t.liso.caja(1.5, 1.5, b - 1, b + 0.05, p[0], -p[1], '#6d5b48', 0.4) }
+  for (const i of rango(9)) { const p = i < 8 ? entre([-1572.6, -43.5], [-1593.2, -90], i / 7) : [-1558.5, -36.4] as Punto; t.podado(...p, 4.9 + i % 3 * 0.2, 2.1); t.liso.caja(1.5, 1.5, b - 1, b + 0.05, p[0], -p[1], '#6d5b48', 0.4) }
   const P: Lado = [[-1549.5, -84.6], [-1504.5, -40.6]], l = t.lienzo('liso', P)
   for (const i of rango(5)) { const a = 8 + i * 12.5, y = b - 0.05; l.bloque(a - 4, a + 4, y + 2.75, y + 2.9, 0.4, 2.7, '#6b2040').bloque(a - 4, a + 4, y + 0.5, y + 0.62, 0.55, 1, '#d8d2c8'); for (const s of [-3.6, 3.6]) l.bloque(a + s - 0.07, a + s + 0.07, y - 0.4, y + 2.75, 0.5, 0.64, '#6b2040'); t.lienzo('vidrio', P).bloque(a - 3.5, a + 3.5, y + 0.4, y + 2.4, 0.45, 0.52, '#8fa3a8') }
-  for (const [x, n] of [[-1545, -36], [-1590, -80], [-1534, -72]] as Punto[]) farol(t, x, n, 8, '#3d5a4a', 0.8)
+  for (const [x, n] of [[-1545, -36], [-1590, -80], [-1538, -75.9]] as Punto[]) farol(t, x, n, 8, '#3d5a4a', 0.8)
 }
 
 // ── Estación Obelisco del teleférico ──────────────────────────────
@@ -608,8 +570,8 @@ function auditorio(t: Taller) {
   }, b)
   // Cipreses, arbustos en bola y guarnición amarilla
   const W = ejes(C, 99)
-  for (const [x, z, h] of [[-19, 36, 14], [9.5, 35, 14.5]] as const) cipres(t, ...W(x, z), h, 2.3)
-  for (const x of [-24, -15, -7.5, 3, 14, 20.5]) { const p = W(x, 38.5), y = t.suelo(...p); t.liso.prisma(0.16, 6, y - 0.4, y + 1.6, p[0], -p[1], '#7a6248').add(copa(1.35, 0.85, x, true), '#8ba152', p[0], y + 2.1, -p[1]) }
+  for (const [x, z, h] of [[-19, 36, 14], [9.5, 35, 14.5]] as const) t.cipres(...W(x, z), h, 2)
+  for (const x of [-24, -15, -7.5, 3, 14, 20.5]) t.podado(...W(x, 38.5), 2.9, 1.35)
   manto(t, [W(-26, 33), W(26, 33), W(26, 41), W(-26, 41)], PASTO, 0.14)
   raya(t, [W(-26, 41.1), W(26, 41.1)], 0.3, '#e0b52e', 0.24); seto(t, [W(-25, 33.6), W(-3, 33.6)], 0.8, 0.7); seto(t, [W(3, 33.6), W(25, 33.6)], 0.8, 0.7)
   cerca(t, [W(-26, 40.4), W(4, 40.4)], 2.3, 2.6, '#5f8a72'); cerca(t, [W(8, 40.4), W(26, 40.4)], 2.3, 2.6, '#5f8a72')
@@ -642,7 +604,7 @@ function accesoCU(t: Taller) {
   manto(t, [W(-20, 7.2), W(20, 7.2), W(20, -3), W(6, -3), W(6, -10), W(-6, -10), W(-6, -3), W(-20, -3)], '#c3beb4', 0.14)
   for (const x of [-17, -14, -11, -8, -5, -2, 1, 4, 7, 10, 13, 16]) { const p = W(x, 6.6), y = t.suelo(...p); t.liso.prisma(0.3, 12, y - 0.4, y + 0.6, p[0], -p[1], '#c6c1b6').prisma(0.31, 12, y + 0.34, y + 0.45, p[0], -p[1], '#dcb23a') }
   cerca(t, [W(-36, -3), W(-5.9, -3)], 2.5, 0.42, AZUL, undefined, 0.11); cerca(t, [W(5.9, -3), W(34, -3)], 2.5, 0.42, AZUL, undefined, 0.11)
-  for (const [x, z, h] of [[-20, -7, 12], [12, -9, 11], [23, -8, 13]] as const) { const p = W(x, z); palma(t.liso, p[0], t.suelo(...p), -p[1], h) }
+  for (const [x, z, h] of [[-20, -7, 12], [12, -9, 11], [23, -8, 13]] as const) { const p = W(x, z); t.palma(...p, h) }
   // Andadores: cubierta delgada con plafón de madera sobre postes azules
   const RED: Punto[][] = [[[-1070.6, -1308.6], [-1070.4, -1340], [-1070.3, -1369.3]], [[-1067.3, -1369.3], [-1048.5, -1369.3]], [[-1048.5, -1372.3], [-1048.9, -1420], [-1049.2, -1465.4]], [[-1100.2, -1421], [-1100.4, -1465.4]], [[-1103.6, -1468.4], [-1049, -1468.4], [-975.6, -1468.4]]]
   for (const r of RED) r.slice(1).forEach((q, i) => {
@@ -667,16 +629,6 @@ function antiguaRectoria(t: Taller) {
 
 // ── Fiscalía General del Estado ───────────────────────────────────
 
-/** Justicia de bronce: túnica, espada en alto y balanza. */
-function bronceJusticia(): THREE.BufferGeometry[] {
-  const e = (r: number, x: number, y: number, z: number, sy = 1) => new THREE.SphereGeometry(r, 10, 8).scale(1, sy, 1).translate(x, y, z)
-  return [
-    new THREE.LatheGeometry([[0.28, 0], [0.2, 0.5], [0.19, 0.9], [0.15, 1.05], [0.19, 1.3], [0.17, 1.42], [0.05, 1.5], [0.05, 1.56]].map(p => new THREE.Vector2(...p)), 12).scale(1, 1, 0.75), e(0.1, 0, 1.65, 0, 1.2),
-    palo([-0.17, 0, 1.4], [-0.42, 0, 1.6], 0.055, 0.045, 7), palo([-0.42, 0, 1.6], [-0.62, 0, 1.95], 0.045, 0.035, 7), palo([-0.55, 0, 1.85], [-1.05, 0.05, 2.35], 0.03, 0.012, 5),
-    palo([0.17, 0, 1.4], [0.45, 0, 1.42], 0.055, 0.045, 7), palo([0.45, 0, 1.42], [0.72, 0, 1.6], 0.045, 0.035, 7), palo([0.5, 0, 1.6], [0.98, 0, 1.6], 0.018, 0.018, 5),
-    ...[0.5, 0.98].flatMap(x => [palo([x, 0, 1.6], [x, 0, 1.25], 0.01, 0.01, 4), new THREE.CylinderGeometry(0.12, 0.05, 0.05, 9).translate(x, 1.24, 0)]),
-  ]
-}
 function fiscalia(t: Taller) {
   const b = -31, AZUL = '#33549a', NARANJA = '#e8a06a', NEGRO = '#2a3238', y = (h: number) => b + h, l = t.liso
   // Dos alas cóncavas que se encuentran en el pórtico central
@@ -707,12 +659,12 @@ function fiscalia(t: Taller) {
     s.vidrio.caja(9.4, 0.2, 0, 8.7, 0, -2.6, NEGRO).caja(7, 0.2, 0, 3.7, 0, -0.6, '#38434a'); m.caja(7.6, 2, 3.8, 5, 0, -1.4, '#8f9599'); for (const k of rango(6)) m.caja(7.4, 0.2, 3.9 + k * 0.18, 3.97 + k * 0.18, 0, -0.35, '#d7dbdd')
     m.add(new THREE.CylinderGeometry(1.25, 1.25, 0.14, 28).rotateX(Math.PI / 2), '#3f4448', 0, 10.5, 3.26).add(new THREE.CylinderGeometry(0.95, 0.95, 0.12, 28).rotateX(Math.PI / 2), '#dfe1e2', 0, 10.55, 3.33)
     for (const [x, w, k] of [[-1.3, 1.2, 1.5], [-0.3, 1.3, 1.8], [0.8, 1.3, 1.7], [1.7, 0.8, 1.4]]) s.muro.caja(w, 1.6, 12.1, 12.2 + k, x, 0.8, '#5a5856', x * 0.05)
-    for (const g of bronceJusticia()) m.add(g.scale(1.75, 1.75, 1.75), '#8b6f45', 0, 13.9, 0.8)
   }, b)
+  yergue('justicia', ...desde(-4409.5, -2319, 233.4, 0, 0.8), b + 13.9, 180 - 233.4, 1.75)
   // Prado, andador, palmas y escultura roja plegada
   manto(t, [[-4447, -2295], [-4427, -2304], [-4413, -2317], [-4408, -2325], [-4403.5, -2336], [-4405, -2349], [-4420, -2353], [-4434, -2340], [-4448, -2322], [-4457, -2303]], '#8fa862', 0.14)
   raya(t, [[-4437, -2341], [-4411, -2320.5]], 6, '#a8a49b', 0.2); raya(t, [[-4446, -2297.5], [-4427, -2307], [-4414, -2319]], 2.2, '#8f8d88', 0.2)
-  for (const [x, n, k] of [[-4429, -2313, 4.4], [-4427.6, -2314.4, 2.6], [-4410, -2334, 4], [-4411, -2343, 5]] as const) { palma(t.liso, x, t.suelo(x, n), -n, k); t.liso.prisma(1.5, 10, t.suelo(x, n), t.suelo(x, n) + 0.28, x, -n, '#a4695a') }
+  for (const [x, n, k] of [[-4429, -2313, 4.4], [-4427.6, -2314.4, 2.6], [-4410, -2334, 4], [-4411, -2343, 5]] as const) { t.palma(x, n, k); t.liso.prisma(1.5, 10, t.suelo(x, n), t.suelo(x, n) + 0.28, x, -n, '#a4695a') }
   t.aparte(-4424, -2337, 233, s => {
     const P: P3[] = [[-4.6, 0, -0.4], [-3.7, -0.4, 5.6], [0.4, 0.4, 0.2], [2.2, -0.3, 6.4], [4, 0.5, 2.6], [7, 0, -0.4]], R = ['#c43d56', '#a92e46', '#d04a63', '#b53550', '#c94059']
     P.slice(1).forEach((q, i) => viga(s.liso, P[i], q, 0.5, 1.5, R[i])); viga(s.liso, [-3.7, 0.4, 5.4], [3.6, 0.8, 2.4], 0.45, 1.3, R[3]); viga(s.liso, [3.8, 0.4, 2.8], [3, -1.6, -0.4], 0.45, 1.3, R[1])
@@ -925,17 +877,17 @@ function estadioUniversitario(t: Taller) {
 
 export const OBRAS: Obra[] = [
   { id: 'obelisco-cardenas', centro: [-1564.5, -69], haz: obelisco },
-  { id: 'estacion-obelisco', centro: [-1612, -136], haz: estacionObelisco },
-  { id: 'palacio-justicia', centro: [-1751.7, -332.2], haz: justicia },
+  { id: 'estacion-obelisco', centro: [-1612, -136], uso: Uso.vestibulo, haz: estacionObelisco },
+  { id: 'palacio-justicia-cu', centro: [-1751.7, -332.2], haz: justicia },
   { id: 'justicia-edificio-b', centro: [-1820.5, -402], haz: justiciaB },
   { id: 'rectoria-umsnh', centro: [-1838, -1242], haz: rectoria },
   { id: 'ciac', centro: [-1662, -1262], haz: ciac },
-  { id: 'auditorio-cu', centro: [-1594, -1426], haz: auditorio },
+  { id: 'auditorio-cu', centro: [-1594, -1426], uso: Uso.vestibulo, haz: auditorio },
   { id: 'acceso-cu', centro: [-1069.6, -1298.4], haz: accesoCU },
   { id: 'antigua-rectoria', centro: [-1468, -1304], haz: antiguaRectoria },
   { id: 'fiscalia-general', centro: [-4407, -2315], haz: fiscalia },
   { id: 'secretaria-educacion', centro: [-4310, -1850], haz: educacion },
-  { id: 'estacion-estadio', centro: [-3858, 1878], haz: estacionEstadio },
+  { id: 'estacion-estadio', centro: [-3858, 1878], uso: Uso.vestibulo, haz: estacionEstadio },
   { id: 'planta-monarca', centro: [-2838, -2955], haz: planta },
   { id: 'estadio-universitario', centro: [-2101.6, -1512], haz: estadioUniversitario },
 ]

@@ -62,7 +62,9 @@ export function conTextura(s: THREE.WebGLProgramParametersWithUniforms) {
     vec2 grano = vec2(0.);
     vec2 planoMetrico() {
       if (abs(vCara.y) > .75) return vMetro.xz;
-      vec2 eje = normalize(vec2(-vCara.z, vCara.x));
+      vec2 eje = normalize(vec2(-vCara.z, vCara.x)), gira = fwidth(eje);
+      // En lo redondo el eje cambiaría a cada pixel y la piedra se correría en rayas: ahí va por gajos
+      if (gira.x + gira.y > 2e-5) { float gajo = (floor(atan(eje.y, eje.x) * 2.546479) + .5) * .3926991; eje = vec2(cos(gajo), sin(gajo)); }
       return vec2(dot(vMetro.xz, eje), vMetro.y);
     }
     float moteado(vec2 p) {

@@ -1,10 +1,13 @@
 import { conTextura } from './textura'
+import { cieloAbierto, Cielos } from './contacto'
+import { Santos } from './santos'
 import { tallas } from './talla'
+import { Claro, conVanos } from './vanos'
 import * as THREE from 'three'
 import { altura, type Malla } from './datos'
 import { materialMuro, modernos, type DatosPlazas } from './modernos'
-import { CANTERA, CLARA, cupulaMayor, HIERRO, Modelo, type Fino, OSCURA, torre } from './modelo'
-import { acueducto, cuartel, espumaTarascas, morelos, palma, santuario, tarascas } from './oriente'
+import { alPie, CANTERA, CLARA, cupulaMayor, HIERRO, Modelo, type Fino, OSCURA, torre } from './modelo'
+import { acueducto, arriateTarascas, cuartel, palma, plazaMorelos, santuario } from './oriente'
 import { arbusto, azulejo, balaustrada, campanario as cuerpoCampanas, cruzForja, planta, damero, escalinata, linterna, nervios, ochavo, otraPiedra, perillon, tambor } from './torres'
 import { azotea, lados, Lienzo, PALACIOS, recta, type Punto, type Suelo } from './palacios'
 import { conventoSanAgustin, forja, portadaCatedral, portadaCrucero, portadaMonjas, portadaRosas, portadaSanAgustin, portadaSanFrancisco, portadaSanJose } from './portadas'
@@ -41,9 +44,8 @@ function campanario(m: Modelo, x: number, z: number) {
         marco(lado * t, 35.7, .52, 10.6, 5.66, CLARA)
         for (const h of [31.3, 37.7, 40.4]) marco(lado * t, h, .84, .44, 5.83, CANTERA)
       }
-      marco(lado * 3.58, 35.4, 1.34, 4.4, 5.39, '#765445')
-      pieza(new THREE.SphereGeometry(.32, 7, 5), lado * 3.58, 36.35, 5.84, CLARA)
-      pieza(new THREE.CylinderGeometry(.28, .53, 2.05, 7), lado * 3.58, 35, 5.8, CANTERA)
+      marco(lado * 3.58, 35.4, 1.34, 4.4, 5.39, '#8f7365')
+      m.santo(2.75, i * 2 + (lado > 0 ? 1 : 0), CLARA, x + s * 5.86 + c * lado * 3.58, 34.02, z + c * 5.86 - s * lado * 3.58, a)
       marco(lado * 3.58, 33.85, 1.5, .35, 5.98, CLARA)
     }
     pieza(new THREE.CylinderGeometry(1.55, 1.55, .32, 32).rotateX(Math.PI/2), 0, 28, 6.22, OSCURA)
@@ -55,7 +57,7 @@ function campanario(m: Modelo, x: number, z: number) {
       const b = k * Math.PI / 6
       pieza(new THREE.BoxGeometry(.09, k % 3 ? .25 : .37, .06).rotateZ(-b), Math.sin(b) * 1.05, 28 + Math.cos(b) * 1.05, 6.45, '#2b2f36')
     }
-    for (const [b, l] of [[-1.04,.68],[1.04,.94]]) pieza(new THREE.BoxGeometry(.105,l,.065).translate(0,l/2,0).rotateZ(b), 0, 28, 6.48, '#2b2f36')
+    m.reloj(1.29, x + s * 6.47, 28, z + c * 6.47, a)
     marco(0, 37.25, 4.4, .28, 4.97, metal)
     const perfil = [[.08, 0], [1.08, 0], [1.06, .17], [.81, .38], [.61, 1.53], [.54, 1.72], [.18, 1.9], [.16, 2.5]]
     pieza(new THREE.LatheGeometry(perfil.map(([r,y]) => new THREE.Vector2(r,y)), 12), 0, 34.65, 4.95, '#56432b')
@@ -80,14 +82,14 @@ function atrio(m: Modelo) {
       m.caja(1.8,1.8,h-.44,h,px,z,CLARA).pinaculo(px,z,h,1.36)
     }
     forja(m, x, h - .36, z, r)
-    for (let i=-6; i<=6; i++) { const dx = i * r / 7; m.caja(.048, .05, .2, h - .9, x + dx, z, HIERRO) }
+    for (let i=-6; i<=6; i++) { const dx = i * r / 7; m.varilla(.026, .2, h - .9, x + dx, z).add(new THREE.OctahedronGeometry(.06).scale(1, 1.6, 1), HIERRO, x + dx, 1.35, z) }
     m.caja(r*2,.08,h-.97,h-.88,x,z,HIERRO)
     m.add(new THREE.TorusGeometry(.46,.08,5,14),HIERRO,x,h+r-.06,z)
   }
   for (const [a,b] of [[-31,-19.5],[-12.9,-4.4],[4.4,12.9],[19.5,31]]) {
     m.caja(b-a,.42,-.3,.82,(a+b)/2,z)
     for (const y of [1.22,3.89,4.1]) m.caja(b-a,.09,y,y+.09,(a+b)/2,z,HIERRO)
-    for (let x=a; x<b; x+=.29) m.caja(.05,.05,.8,4.37,x,z,HIERRO)
+    for (let x=a; x<b; x+=.29) m.varilla(.025,.8,4.37,x,z).add(new THREE.ConeGeometry(.045,.2,4,1,true), HIERRO, x, 4.46, z)
   }
 }
 
@@ -126,7 +128,7 @@ function catedral() {
     }
     for (const z of [-6.8, -0.25, 6.4, 26.6, 33.15, 39.65, 46.15, 51.8]) {
       const pared = new Lienzo(m, [s * 6.75, -z - s * 2], [s * 6.75, -z + s * 2], 21)
-      pared.pon(new THREE.CircleGeometry(1, 24).scale(1.25, 0.85, 1), '#2c3138', 2, 18, 0.04)
+      pared.claro(Claro.oculo, 2, 17.15, 2.5, 1.7, 0.04)
       for (const [k, g] of [[1.1, 0.13], [1.34, 0.12]]) pared.pon(new THREE.TorusGeometry(1, g, 4, 20).scale(1.25 * k, 0.85 * k, 1), k > 1.2 ? CLARA : OSCURA, 2, 18, 0.06)
       const nave = new Lienzo(m, [s * 15, -z - s * 2], [s * 15, -z + s * 2], 14)
       nave.vano(2, 1.1, 12, 13.5)
@@ -223,6 +225,7 @@ function sanJose() {
   nervios(m, 6.02, 21.6, 6, x, z, '#b89a78', 0.13)
   linterna(m, x, z, 1.7, { y0: 27.3, y1: 29.8, alto: 1.5, cruz: 34, color: VERDE_OCRE, giro: Math.PI / 2 })
   for (const g of m.piezas) g.translate(0, P, 0)
+  for (const r of m.relojes) r.premultiply(new THREE.Matrix4().makeTranslation(0, P, 0))
   // Plataforma y escalinata corrida al jardín
   m.caja(16, 36.6, -2, P, 1.4, 0.9, '#bdaa9c')
   escalinata(new Lienzo(m, [-6.5, 17.4], [-6.5, -19.2], 0), 0, 36.6, { baja: 0, sube: P, n: 13, f: 0.35 })
@@ -353,7 +356,7 @@ function plazaSanAgustin(suelo: Suelo) {
   for (const [x, n, w, d] of [[-140.5, -176, 7, 3.6], [-140.5, -191.5, 7, 3.6], [-159, -176, 9, 3.6], [-159, -191.5, 9, 3.6], [-172, -183.5, 8, 4]]) {
     const y = suelo(x, n)
     m.caja(w + 0.5, d + 0.5, y - 0.6, y + 0.4, x, -n, CLARA).caja(w, d, y, y + 0.46, x, -n, '#7d9a4e')
-    for (const s of w > 7 ? [-1, 1] : [0]) { m.prisma(0.14, 6, y, y + 2.4, x + s * w * 0.3, -n, '#d9d2c6'); m.add(new THREE.IcosahedronGeometry(1.5, 2).scale(1, 0.72, 1), '#56783a', x + s * w * 0.3, y + 3, -n) }
+    for (const s of w > 7 ? [-1, 1] : [0]) m.plantas.push({ x: x + s * w * 0.3, y: y + 0.3, z: -n, alto: 4, especie: 'podado', color: new THREE.Color().setHSL(0.25, 0.38, 0.2) })
   }
   for (let x = -179; x < -136; x += 8.6) for (const n of [-172.2, -195.2]) { const y = suelo(x, n); m.caja(1.3, 1.3, y - 0.3, y + 1.3, x, -n, '#4f7030') }
   palma(m, -137.5, suelo(-137.5, -172.6), 172.6, 6.5)
@@ -370,25 +373,43 @@ function rosas() {
   return m
 }
 
-function piedra(tosca: boolean, relieves: THREE.DataArrayTexture) {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, emissive: '#ffb473', emissiveIntensity: 0 })
+function piedra(tosca: boolean, relieves: ReturnType<typeof tallas>, cielo = cieloAbierto()) {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, emissive: '#ffc489', emissiveIntensity: 0 })
   // Hiladas de sillares y variación de tono calculadas en el shader, sin descargar texturas.
   material.customProgramCacheKey = () => tosca ? 'tosca' : 'sillar'
   material.userData.talla = true
   material.onBeforeCompile = s => {
     conTextura(s)
-    s.uniforms.tallas = { value: relieves }
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 talla; varying vec3 vTalla;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTalla = talla;')
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray tallas; varying vec3 vTalla;')
+    Object.assign(s.uniforms, relieves, cielo)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 talla; attribute float pie; varying vec3 vTalla; varying float vPie;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTalla = talla; vPie = pie;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying float vPie;
+      uniform mediump sampler2DArray tallas, tallasLuz; varying vec3 vTalla;
+      uniform highp sampler3D texCielo; uniform vec3 cieloMin, cieloLado; uniform float cieloPaso;`)
+      .replace('void main() {', `/** Parte del cielo que se ve hacia donde mira la cara. */
+      float cieloVisto() {
+        if (cieloPaso == 0.) return 1.;
+        vec3 n = normalize(vCara) * (gl_FrontFacing ? 1. : -1.);
+        vec4 v = texture(texCielo, (vMetro + n * cieloPaso * .7 - cieloMin) / cieloLado), w = max(vec4(n.x, -n.z, -n.x, n.z), 0.) + .3 * abs(n.y) + .04;
+        return clamp(dot(v, w) / dot(w, vec4(1.)) * 1.12, .2, 1.);
+      }
+      void main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       bool labrado = vTalla.z > -.5;
-      vec4 relieveTalla = texture(tallas, vec3(vTalla.xy, max(0., floor(vTalla.z + .5))));
+      float capaTalla = max(0., floor(vTalla.z + .5));
+      vec4 relieveTalla = vec4(texture(tallas, vec3(vTalla.xy, capaTalla)).ra, texture(tallasLuz, vec3(vTalla.xy, capaTalla)).ra);
       vec2 plano = planoMetrico();
       float veta = moteado(plano);
-      vec2 sillar = plano / vec2(.94, .46);
-      if (abs(vCara.y) > .75) sillar = plano / 1.25;
-      vec2 ancho = fwidth(sillar);
-      sillar.x += .5 * mod(floor(sillar.y), 2.);
+      float visto = cieloVisto();
+      // Hiladas de alto distinto y sillares de largo distinto, como los corta el cantero
+      vec2 sillar = plano / 1.25;
+      if (abs(vCara.y) < .75) {
+        sillar.y = plano.y / .46 + .22 * sin(plano.y * 1.9) + .13 * sin(plano.y * 4.3);
+        float fila = floor(sillar.y), azarFila = hashPiedra(vec2(fila, 3.7));
+        sillar.x = plano.x / mix(.78, 1.16, azarFila) + .28 * sin(plano.x * 1.7 + fila * 2.4) + azarFila * 9. + .5 * mod(fila, 2.);
+      }
+      // Sin el salto de una hilada a otra, que ensuciaría las derivadas
+      vec2 ancho = abs(vCara.y) < .75 ? vec2(length(vec2(dFdx(plano.x), dFdy(plano.x))) / .9, length(vec2(dFdx(plano.y), dFdy(plano.y))) / .46) : fwidth(sillar);
       float cerca = 1. - smoothstep(.14, .58, max(ancho.x, ancho.y));
       vec2 borde = abs(fract(sillar + .5) - .5);
       vec2 junta = smoothstep(vec2(0.), vec2(.013,.026) + ancho, borde);
@@ -411,8 +432,10 @@ function piedra(tosca: boolean, relieves: THREE.DataArrayTexture) {
       diffuseColor.rgb *= mix(vec3(1.), poro.tono, .8);
       rugosidad = .97; grano = poro.grano * .9;` : `
       bool hierba = diffuseColor.g > diffuseColor.r * 1.1 && diffuseColor.g > diffuseColor.b * 1.3;
-      float piedra = hierba ? 0. : smoothstep(.16,.34,diffuseColor.r) * step(diffuseColor.b, diffuseColor.r);
-      vec3 color = vec3(.95,.93,.91) + tono * vec3(.22,.25,.26);
+      float piedra = hierba ? 0. : smoothstep(.16,.34,diffuseColor.r) * step(diffuseColor.b, diffuseColor.r) * step(-1.5, vTalla.z);
+      // Cada bloque sale de su veta: unos rosas, otros ocres y algunos grises
+      float veta2 = hashPiedra(floor(sillar) + 5.3);
+      vec3 color = (vec3(.95,.93,.91) + tono * vec3(.2,.23,.24)) * mix(vec3(1.05,.98,.94), vec3(.97,1.01,1.03), smoothstep(.25, .8, veta2));
       diffuseColor.rgb *= mix(vec3(1.), color * (.76 + .24 * profundidad), cerca * piedra);
       // Pátina: manchas grises, escurrimientos que bajan de las cornisas y zócalo oscurecido
       vec4 mugre = texture2D(granoUrbano, plano / 23.), chorro = texture2D(granoUrbano, vec2(plano.x / 5.5, plano.y / 70.));
@@ -429,6 +452,10 @@ function piedra(tosca: boolean, relieves: THREE.DataArrayTexture) {
       rugosidad = mix(hierba ? .97 : .42, .62 + .36 * poro.rugosidad, piedra);
       metalico = hierba ? 0. : (1. - piedra) * .35;
       grano = (hierba ? mata.grano : poro.grano * piedra) * (labrado ? .25 : .6);
+      // Ningún sillar queda a plomo con el de junto
+      if (!hierba) grano += (vec2(veta2, hashPiedra(floor(sillar) + 11.9)) - .5) * .09 * cerca * piedra * step(abs(vCara.y), .75);
+      // Donde no llega la lluvia se queda el hollín
+      diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.74,.7,.67), vec3(1.), smoothstep(.1, .75, visto)), piedra * pared);
       if (labrado) {
         float hueco = relieveTalla.a, alto = relieveTalla.b;
         // El polvo se queda en los fondos y los cantos se lavan
@@ -459,18 +486,46 @@ function piedra(tosca: boolean, relieves: THREE.DataArrayTexture) {
         vec3 n = relieveTalla.xyz * 2. - 1.; n.z = sqrt(max(.04, 1. - dot(n.xy, n.xy)));
         normal = normalize(T * k * n.x + B * k * n.y + normal * n.z);
       }`)
+      .replace('#include <aomap_fragment>', `
+      // La luz que rebota en la propia cantera entibia lo que el cielo no alcanza
+      vec3 rebote = max(vec3(visto), ((visto * (2.04 * diffuseColor.rgb - .33) - 4.8 * diffuseColor.rgb + .64) * visto + 2.76 * diffuseColor.rgb + .69) * visto);
+      reflectedLight.indirectDiffuse *= rebote * mix(vec3(1.28, 1.08, .88), vec3(1.), smoothstep(.2, .85, visto));
+      reflectedLight.indirectSpecular *= visto * visto;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      // Luz rasante desde el piso: más fuerte abajo y en los paños que miran de frente a la plaza
+      // Reflectores al pie del muro: un charco de luz cada siete metros que se abre y se pierde al subir
       vec3 haciaMundo = inverseTransformDirection(normal, viewMatrix);
-      totalEmissiveRadiance *= diffuseColor.rgb * mix(1.35, .5, smoothstep(0., 58., vMetro.y)) * (.45 + .55 * abs(haciaMundo.z)) * (haciaMundo.y > .7 ? .3 : 1.);`)
+      float sube = max(0., vMetro.y - (cieloPaso > 0. ? cieloMin.y : vPie)), charco = (fract(planoMetrico().x / 7.) - .5) * 7. / (1.1 + sube * .3);
+      float alcance = mix(1.05, .5, smoothstep(0., 46., sube)) * (.62 + .75 * exp(-charco * charco) * (1. - smoothstep(6., 26., sube)));
+      totalEmissiveRadiance *= diffuseColor.rgb * alcance * (.66 + .34 * abs(haciaMundo.z)) * (haciaMundo.y > .7 ? .2 : 1. - .45 * haciaMundo.y) * (.3 + .7 * visto);
+      if (vTalla.z < -2.2 && vTalla.z > -2.6) totalEmissiveRadiance = emissive * 2.6;`)
+    conVanos(s)
   }
   return material
 }
 
-export function monumentos(relieve: Malla, plazas: DatosPlazas, movil: boolean) {
-  const relieves = tallas(movil), material = piedra(false, relieves), tosco = piedra(true, relieves)
-  const group = new THREE.Group()
-  const finos: Fino[] = []
+/** Las manecillas de todos los relojes en una sola malla, dos por carátula. */
+function manecillas(caras: THREE.Matrix4[]) {
+  const malla = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1.12, 1).translate(0, 0.44, 0), new THREE.MeshStandardMaterial({ color: '#2b2f36', roughness: 0.6 }), caras.length * 2), a = new THREE.Matrix4()
+  malla.frustumCulled = false
+  /** `hora` en horas y fracción. */
+  const pon = (hora: number) => {
+    caras.forEach((c, i) => [[hora / 12, 0.53, 0.085], [hora, 0.75, 0.065]].forEach(([vuelta, largo, ancho], j) => malla.setMatrixAt(i * 2 + j, a.makeRotationZ(-vuelta * Math.PI * 2).scale(new THREE.Vector3(ancho, largo, 0.04 + j * 0.02)).premultiply(c))))
+    malla.instanceMatrix.needsUpdate = true
+  }
+  pon(11)
+  return { malla, pon }
+}
+
+export function monumentos(relieve: Malla, plazas: DatosPlazas, movil: boolean, cambio: (sombra?: boolean) => void) {
+  const relieves = tallas(movil, cambio), santos = new Santos(movil, () => cambio(true)), material = piedra(false, relieves), tosco = piedra(true, relieves)
+  const group = new THREE.Group(), materiales: THREE.MeshStandardMaterial[] = [material, tosco, santos.material]
+  const finos: Fino[] = [], cielos = new Cielos(movil ? 180_000 : 1_200_000, cambio)
+  /** Cantera con la sombra de contacto de su propio edificio. */
+  const conCielo = (modelos: Modelo[], x = 0, y = 0, norte = 0, detalle = 1) => {
+    const c = cielos.de(modelos, x, y, norte, detalle), par = [piedra(false, relieves, c), piedra(true, relieves, c)]
+    materiales.push(...par)
+    return par
+  }
   const agrega = (m: Modelo, mat: THREE.Material, x = 0, y = 0, norte = 0) => {
     const [gruesa, fina] = m.capas(mat, x, y, norte)
     if (gruesa) group.add(gruesa)
@@ -479,20 +534,33 @@ export function monumentos(relieve: Malla, plazas: DatosPlazas, movil: boolean) 
     const c = fina.geometry.boundingSphere ?? (fina.geometry.computeBoundingSphere(), fina.geometry.boundingSphere!)
     finos.push({ x: x + c.center.x, y: norte - c.center.z, m: fina })
   }
-  const pon = (m: Modelo, x: number, norte: number, mat: THREE.Material = material) => agrega(m, mat, x, altura(relieve, x, norte), norte)
-  pon(catedral(), 0, 0)
+  const caras: THREE.Matrix4[] = []
+  const pon = (m: Modelo, x: number, norte: number, mat?: THREE.Material, detalle = 1) => {
+    const y = altura(relieve, x, norte)
+    caras.push(...m.relojes.map(r => r.premultiply(new THREE.Matrix4().makeTranslation(x, y, -norte))))
+    agrega(m, mat ?? conCielo([m], x, y, norte, detalle)[0], x, y, norte)
+  }
+  pon(catedral(), 0, 0, undefined, 2.5)
   pon(sanJose(), 365.8, 329)
   pon(sanFrancisco(), 368, -57.6)
   pon(monjas(), 401.1, 58)
   pon(sanAgustin(), -121.5, -165.9)
   pon(rosas(), -283.7, 274.4)
-  pon(tarascas(), 1034, 50)
-  pon(espumaTarascas(), 1034, 50, new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false }))
+  pon(arriateTarascas(), 1034, 50)
   const suelo = (x: number, y: number) => altura(relieve, x, y), nuevos = modernos(relieve, plazas)
   // Los palacios usan coordenadas de la ciudad, así siguen su huella real
-  for (const hacer of PALACIOS) hacer(suelo).forEach((m, i) => agrega(m, i ? tosco : material))
-  for (const hacer of [plazaSanAgustin, santuario, morelos, cuartel]) agrega(hacer(suelo), material)
-  acueducto(relieve).forEach((m, i) => group.add(m.malla(i ? tosco : material, 0, 0, 0)))
-  group.add(nuevos.group)
-  return { group, finos, materiales: [material, tosco], muro: nuevos.muro, liso: materialMuro(0.12, false), vidrio: nuevos.vidrio }
+  for (const hacer of PALACIOS) {
+    const partes = hacer(suelo), par = conCielo(partes)
+    partes.forEach((m, i) => agrega(m, par[i ? 1 : 0]))
+  }
+  const plantas = nuevos.plantas
+  for (const hacer of [plazaSanAgustin, santuario, plazaMorelos, cuartel]) {
+    const m = hacer(suelo)
+    plantas.push(...m.plantas)
+    agrega(m, conCielo([m])[0])
+  }
+  acueducto(relieve).forEach((m, i) => group.add(alPie(m.malla(i ? tosco : material, 0, 0, 0), suelo)))
+  const relojes = manecillas(caras)
+  group.add(nuevos.group, santos.grupo, relojes.malla)
+  return { group, ponRelojes: relojes.pon, finos, plantas, santos, materiales, muro: nuevos.muro, liso: materialMuro(0.12, false), vidrio: nuevos.vidrio }
 }

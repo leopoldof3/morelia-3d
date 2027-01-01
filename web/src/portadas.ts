@@ -2,26 +2,27 @@ import * as THREE from 'three'
 import { CANTERA, CLARA, HIERRO, HUECO, Modelo, OSCURA } from './modelo'
 import { azotea, lados, Lienzo, recta, type Punto } from './palacios'
 import { aEscala, campanario, facetas, perillon, planta } from './torres'
-import { labrada, santo, Talla, venera } from './talla'
+import { labrada, Talla, venera } from './talla'
+import { Claro } from './vanos'
 
 /** Portadas de los templos del centro, en metros desde el punto de cada modelo. La composición sigue fotos publicadas. */
-const PALIDA = '#e6d9ca', VIDRIO = '#2c3138'
+const PALIDA = '#e6d9ca'
 type Vec = [number, number]
 const curva = (p: Vec[]) => new THREE.Shape(p.map(q => new THREE.Vector2(...q)))
 const losa = (s: THREE.Shape, fondo: number) => new THREE.ExtrudeGeometry(s, { depth: fondo, bevelEnabled: false, curveSegments: 8 })
 
 /** Óculo con marco moldurado. */
 function oculo(l: Lienzo, a: number, y: number, rx: number, ry: number, f = 0) {
-  l.pon(new THREE.CircleGeometry(1, 24).scale(rx, ry, 1), VIDRIO, a, y, f + 0.03)
+  l.claro(Claro.oculo, a, y - ry, rx * 2, ry * 2, f + 0.03)
   for (const [k, g] of [[1.12, 0.12], [1.34, 0.09]]) l.pon(new THREE.TorusGeometry(1, g / rx, 6, 26).scale(rx * k, ry * k, 1), CLARA, a, y, f + 0.05)
 }
-/** Ventana con marco, reja o vidriera y cornisa. */
+/** Ventana emplomada con marco, reja y cornisa. */
 function ventana(l: Lienzo, a: number, w: number, y0: number, y1: number, f = 0) {
-  l.bloque(a - w / 2, a + w / 2, y0, y1, f, f + 0.03, VIDRIO)
+  l.claro(Claro.vitral, a, y0, w, y1 - y0, f + 0.03)
   for (const s of [-1, 1]) l.bloque(a + s * (w / 2 + 0.16) - 0.16, a + s * (w / 2 + 0.16) + 0.16, y0 - 0.2, y1 + 0.32, f, f + 0.26, CLARA)
   l.bloque(a - w / 2, a + w / 2, y1, y1 + 0.32, f, f + 0.26, CLARA).moldura(a - w / 2 - 0.5, a + w / 2 + 0.5, y0 - 0.15, 0.3, 0.42, f)
-  for (let i = 1; i < 6; i++) l.bloque(a - w / 2 + w * i / 6 - 0.02, a - w / 2 + w * i / 6 + 0.02, y0, y1, f + 0.05, f + 0.09, HIERRO)
-  for (let i = 1; i < 5; i++) l.bloque(a - w / 2, a + w / 2, y0 + (y1 - y0) * i / 5 - 0.02, y0 + (y1 - y0) * i / 5 + 0.02, f + 0.05, f + 0.09, HIERRO)
+  for (let i = 1; i < 5; i++) l.pon(new THREE.CylinderGeometry(0.016, 0.016, y1 - y0, 5, 1, true), HIERRO, a - w / 2 + w * i / 5, (y0 + y1) / 2, f + 0.17)
+  for (let i = 1; i < 4; i++) l.bloque(a - w / 2, a + w / 2, y0 + (y1 - y0) * i / 4 - 0.02, y0 + (y1 - y0) * i / 4 + 0.02, f + 0.15, f + 0.19, HIERRO)
 }
 /** Relieve grande en piedra pálida dentro de su marco. */
 function cuadro(l: Lienzo, capa: Talla, a: number, w: number, y0: number, y1: number, f = 0) {
@@ -48,7 +49,7 @@ export function portadaCatedral(m: Modelo) {
     entablamento(l, Math.min(dentro, fuera), Math.max(dentro, fuera), L2, ap, 0.68)
     entablamento(l, Math.min(dentro, fuera), Math.max(dentro, fuera), L3, ap, 0.62, 0.42, 0.76)
     l.friso(a - 1.3, a + 1.3, 6.25, 6.95, 0.05)
-    cuadro(l, Talla.adoracion, a, 2.5, C1 + 0.3, C1 + 3.05)
+    cuadro(l, s < 0 ? Talla.adoracion : Talla.reyes, a, 2.5, C1 + 0.3, C1 + 3.05)
     oculo(l, a, C1 + 4.12, 0.62, 0.56)
     cuadro(l, Talla.escudo, a, 1.7, L2 + 0.35, L2 + 2.6)
     // Remate mixtilíneo
@@ -135,7 +136,7 @@ export function portadaMonjas(m: Modelo) {
         l.columna(a + s * (d - 0.1), 8.3, 11.9, 0.2, f + 0.45, PALIDA)
       }
       l.labra(Talla.hojas, a + s * 1.45 - 0.24, a + s * 1.45 + 0.24, 8.6, 11.6, f + 0.03, CLARA, 1, 5)
-      l.pon(labrada(new THREE.CylinderGeometry(0.55, 0.55, 0.14, 20).rotateX(Math.PI / 2), Talla.concha), CLARA, a + s * 2.1, 13.35, f + 0.12)
+      l.pon(labrada(new THREE.CylinderGeometry(0.55, 0.55, 0.14, 20).rotateY(Math.PI / 2).rotateX(Math.PI / 2), Talla.concha), CLARA, a + s * 2.1, 13.35, f + 0.12)
     }
     entablamento(l, a - 3.4, a + 3.4, 7.45, [a - 2.55, a + 2.55], 1.6, 0.85, 1.1)
     l.moldura(a - 3.3, a + 3.3, 8.3, 0.3, 0.7, f).labra(Talla.friso, a - 1.6, a + 1.6, 7.5, 7.98, f + 0.04, CLARA, 4)
@@ -144,7 +145,7 @@ export function portadaMonjas(m: Modelo) {
     l.pon(losa(curva([[-3.3, 0], [3.3, 0], [3.3, 0.9], [1.7, 3.2], [-1.7, 3.2], [-3.3, 0.9]]), 1.1), CANTERA, a, 12.6, f - 1.1)
     l.moldura(a - 1.85, a + 1.85, 16.05, 0.32, 0.5, f)
     for (const s of [-1, 1]) l.pon(new THREE.BoxGeometry(2.85, 0.26, 1.5).rotateZ(-s * 0.963), CLARA, a + s * 2.55, 14.7, f - 0.4)
-    l.nicho(a, 13, 0.85, 1.8, 11 + k, f).bloque(a - 0.05, a + 0.05, 15.05, 15.72, f, f + 0.12, PALIDA).bloque(a - 0.22, a + 0.22, 15.4, 15.5, f, f + 0.12, PALIDA)
+    l.nicho(a, 13, 0.85, 1.8, k ? 'vara' : 'monja', f + 0.07).bloque(a - 0.05, a + 0.05, 15.05, 15.72, f, f + 0.12, PALIDA).bloque(a - 0.22, a + 0.22, 15.4, 15.5, f, f + 0.12, PALIDA)
   }
   azotea(m, lados([[2.5, 3.6], [49.3, 2.5], [49.5, 12.9], [15.1, 13.2], [15.2, 19.4], [-0.5, 19.6], [-0.5, 2]]).map(p => p[0]), [], H - 0.5, '#bf8d78')
   for (const p of lados([[-0.5, 2], [49.3, 2.5], [49.5, 12.9], [15.1, 13.2], [15.2, 19.4], [-0.5, 19.6]] as Punto[]).slice(1)) { const t = recta(m, p, H); t.bloque(0, t.largo, -3, H, -0.6, 0, CANTERA).cornisa(H, 0.3, 0.35) }
@@ -166,17 +167,17 @@ export function portadaSanJose(m: Modelo) {
   entablamento(l, c - r, c + r, 7.4, ap, 0.74, 0.8); entablamento(l, c - r, c + r, 12, ap, 0.68, 0.75); entablamento(l, c - r, c + r, 16.4, ap, 0.62, 0.75)
   for (const s of [-1, 1]) for (const d of [3.15, 4.25]) for (const [y0, y1] of [[1.6, 5.6], [8.3, 10.5], [12.7, 14.9]]) l.labra(Talla.tablero, c + s * d - 0.2, c + s * d + 0.2, y0, y1, 0.32)
   // Ventana de medio punto con peana de roleos
-  l.pon(new THREE.CircleGeometry(1.05, 20, 0, Math.PI), VIDRIO, c, 9.9, 0.34).bloque(c - 1.05, c + 1.05, 8.2, 9.9, 0.3, 0.34, VIDRIO)
+  l.claro(Claro.vitralPunto, c, 8.2, 2.1, 2.75, 0.34)
   l.pon(new THREE.TorusGeometry(1.24, 0.2, 6, 18, Math.PI), CLARA, c, 9.9, 0.42)
   for (const s of [-1, 1]) l.bloque(c + s * 1.24 - 0.2, c + s * 1.24 + 0.2, 8.1, 9.9, 0.3, 0.58, CLARA)
-  for (let i = -3; i <= 3; i++) l.bloque(c + i * 0.3 - 0.018, c + i * 0.3 + 0.018, 8.2, 9.9 + Math.sqrt(1.1 - (i * 0.3) ** 2), 0.36, 0.4, HIERRO)
+  for (let i = -3; i <= 3; i++) { const h = 1.7 + Math.sqrt(1.1 - (i * 0.3) ** 2); l.pon(new THREE.CylinderGeometry(0.015, 0.015, h, 5, 1, true), HIERRO, c + i * 0.3, 8.2 + h / 2, 0.46) }
   l.labra(Talla.friso, c - 1.9, c + 1.9, 7.5, 8.05, 0.5, CLARA, 4)
   cuadro(l, Talla.adoracion, c, 2.6, 12.45, 15.3, 0.3)
   // Remate con reloj
   l.pon(losa(curva([[-3.4, 0], [3.4, 0], [3.2, 0.7], [2, 1.1], [1.75, 2.6], [1.1, 3.6], [0, 3.95], [-1.1, 3.6], [-1.75, 2.6], [-2, 1.1], [-3.2, 0.7]]), 1.1), CANTERA, c, 16.4, -0.8)
   l.pon(new THREE.CylinderGeometry(1.05, 1.05, 0.2, 28).rotateX(Math.PI / 2), OSCURA, c, 18.4, 0.36).pon(new THREE.CylinderGeometry(0.88, 0.88, 0.22, 28).rotateX(Math.PI / 2), '#f4efe2', c, 18.4, 0.4)
   for (let i = 0; i < 12; i++) l.pon(new THREE.BoxGeometry(0.05, 0.14, 0.03).translate(0, 0.72, 0).rotateZ(i * Math.PI / 6), HUECO, c, 18.4, 0.52)
-  l.bloque(c - 0.03, c + 0.03, 18.4, 19, 0.52, 0.55, HUECO).bloque(c, c + 0.42, 18.37, 18.43, 0.52, 0.55, HUECO)
+  const [rx, rz] = l.en(c, 0.54); m.reloj(0.88, rx, 18.4, rz, l.giro)
   for (const d of [-4.9, -3.5, 3.5, 4.9]) l.jarron(c + d, 16.4, 1.8, 0)
   l.jarron(c, 20.3, 1.6, -0.2)
   })
@@ -188,13 +189,10 @@ export function portadaSanFrancisco(m: Modelo) {
   t.bloque(0, t.largo, -3, H, -1, 0, CANTERA).cornisa(H, 0.4, 0.5).moldura(0, t.largo, 6.6 * K, 0.5, 0.55)
   aEscala(m, K, -5.83, 12.3, m => {
   const l = new Lienzo(m, [-5.7, -4.4], [-5.95, -19.3], 14.4), c = 7.9
-  l.bloque(c - 3.1, c + 3.1, -2, 6.2, 0, 0.26, CLARA).porton(c, 0.2, 2.5, 4.5, 0.26)
-  // Tableros claros en rombo sobre la madera oscura
-  l.bloque(c - 1.24, c + 1.24, 0.2, 3.4, 0.2, 0.31, '#4a3022')
-  for (const s of [-1, 1]) for (let j = 0; j < 4; j++) for (const [e, color] of [[0.36, '#cfc6b4'], [0.25, '#4a3022'], [0.13, '#cfc6b4']] as const) l.pon(new THREE.CircleGeometry(e, 4).scale(1, 0.9, 1), color, c + s * 0.62, 0.65 + j * 0.78, 0.33 + (0.4 - e) * 0.05)
+  l.bloque(c - 3.1, c + 3.1, -2, 6.2, 0, 0.26, CLARA).porton(c, 0.2, 2.5, 4.5, 0.26, CLARA, Claro.rombos)
   for (const s of [-1, 1]) {
     l.pilastra(c + s * 2.65, 0, 6.2, 0.6, CLARA, 0.6)
-    l.pon(labrada(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 20).rotateX(Math.PI / 2), Talla.concha), CLARA, c + s * 1.85, 5.2, 0.34)
+    l.pon(labrada(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 20).rotateY(Math.PI / 2).rotateX(Math.PI / 2), Talla.concha), CLARA, c + s * 1.85, 5.2, 0.34)
     l.jarron(c + s * 2.65, 6.6, 1.5, 0.3).labra(Talla.concha, c + s * 5 - 0.6, c + s * 5 + 0.6, 6.75, 7.55, 0.04)
     // Marco de la ventana
     l.pilastra(c + s * 1.45, 7.7, 11, 0.42, CLARA, 0.3)
@@ -246,12 +244,12 @@ export function portadaSanAgustin(m: Modelo) {
   entablamento(l, c - 5.6, c + 5.6, E, ap, 0.85, 0.7, 1)
   for (const s of [-1, 1]) { oculo(l, c + s * 3.98, 5.1, 0.45, 0.62, 0.22); l.jarron(c + s * 5.2, E, 1.8, 0.35).jarron(c + s * 2.75, E, 1, 0.35) }
   // Ventana coral de medio punto entre pilastrillas, con repisa y cornisa
-  l.pon(new THREE.CircleGeometry(0.95, 18, 0, Math.PI), VIDRIO, c, 13.4, 0.04).bloque(c - 0.95, c + 0.95, 11, 13.4, 0, 0.04, VIDRIO)
+  l.claro(Claro.vitralPunto, c, 11, 1.9, 3.35, 0.04)
   l.pon(new THREE.TorusGeometry(1.1, 0.16, 6, 18, Math.PI), CLARA, c, 13.4, 0.08).moldura(c - 2, c + 2, 11, 0.4, 0.55)
   for (const s of [-1, 1]) l.bloque(c + s * 1.1 - 0.16, c + s * 1.1 + 0.16, 11, 13.4, 0, 0.22, CLARA).pilastra(c + s * 1.65, 11, 15.4, 0.36, CLARA, 0.26).jarron(c + s * 1.65, 16, 0.9, 0.2)
-  for (let i = -2; i <= 2; i++) l.bloque(c + i * 0.35 - 0.02, c + i * 0.35 + 0.02, 11, 13.4 + Math.sqrt(0.9 - (i * 0.35) ** 2), 0.05, 0.09, HIERRO)
+  for (let i = -2; i <= 2; i++) { const h = 2.4 + Math.sqrt(0.9 - (i * 0.35) ** 2); l.pon(new THREE.CylinderGeometry(0.015, 0.015, h, 5, 1, true), HIERRO, c + i * 0.35, 11 + h / 2, 0.13) }
   l.friso(c - 1.45, c + 1.45, 14.85, 15.35, 0.1).moldura(c - 2.2, c + 2.2, 16, 0.5, 0.65)
-  l.nicho(c, 16.7, 1.15, 2.7, 21, 0.02).pon(venera(1.05), CLARA, c, 19.45, 0.06)
+  l.nicho(c, 16.7, 1.15, 2.7, 'obispo', 0.02).pon(venera(1.05), CLARA, c, 19.45, 0.06)
   // Torrecilla de un arco por cara, con crestería de pináculos
   const [x, z] = l.en(12.45, -2.72), w = 5.4
   m.caja(w, w, H - 3, 20.6, x, z)
@@ -275,13 +273,13 @@ export function conventoSanAgustin(m: Modelo) {
     l.bloque(a - 0.42, a + 0.42, -1, 0.9, 0, 0.85, CLARA).columna(a, 0.9, E - 0.5, 0.27, 0.5)
     if (i === 4) break
     const c = a + w / 2
-    l.pon(new THREE.CircleGeometry(1.25, 18, 0, Math.PI), i % 3 ? HUECO : '#5a3426', c, 3.2, 0.2).bloque(c - 1.25, c + 1.25, 0, 3.2, 0.1, 0.2, i === 1 ? HUECO : '#5a3426')
+    l.claro(i === 1 ? Claro.medioPunto : Claro.porton, c, 0, 2.5, 4.45, 0.2)
     l.pon(new THREE.TorusGeometry(1.36, 0.14, 5, 18, Math.PI), CLARA, c, 3.2, 0.24)
     for (const s of [-1, 1]) l.bloque(c + s * 1.4 - 0.16, c + s * 1.4 + 0.16, 0, 3.2, 0.18, 0.34, CLARA).bloque(c + s * 1.4 - 0.24, c + s * 1.4 + 0.24, 3.05, 3.3, 0.18, 0.42, CLARA)
     for (let k = 1; k < 7; k++) l.pon(new THREE.BoxGeometry(0.05, 1.2, 0.04).translate(0, 0.62, 0).rotateZ(Math.PI / 2 - k * Math.PI / 7), HIERRO, c, 3.2, 0.23)
   }
   for (const a of [2.8, 9.2, 15.6, 22, 28.4]) {
-    l.bloque(a - 0.42, a + 0.42, 9.3, 10.3, 0, 0.05, HUECO).moldura(a - 1, a + 1, 11.2, 0.3, 0.4).moldura(a - 0.6, a + 0.6, 9.3, 0.2, 0.25)
+    l.claro(Claro.ventana, a, 9.3, 0.84, 1).moldura(a - 1, a + 1, 11.2, 0.3, 0.4).moldura(a - 0.6, a + 0.6, 9.3, 0.2, 0.25)
     for (const s of [-1, 1]) l.bloque(a + s * 0.52 - 0.1, a + s * 0.52 + 0.1, 9.3, 10.4, 0, 0.1, CLARA)
     l.bloque(a - 0.52, a + 0.52, 10.3, 10.5, 0, 0.1, CLARA)
   }
@@ -299,9 +297,9 @@ export function portadaRosas(m: Modelo) {
     const ap = [a - 1.85, a + 1.85]
     for (const p of ap) l.pilastra(p, 0, 5.3, 0.5, CLARA, 0.62).pilastra(p, 6.2, 9.9, 0.44, CLARA, 0.56)
     entablamento(l, a - 2.2, a + 2.2, 6.2, ap, 0.66, 0.75); entablamento(l, a - 2.2, a + 2.2, 10.8, ap, 0.6, 0.7)
-    cuadro(l, k === 31 ? Talla.adoracion : Talla.cristo, a, 2.1, 6.75, 9.45, 0.3)
-    l.pon(venera(1.9), CLARA, a, 10.85, 0.36).pon(new THREE.TorusGeometry(1.95, 0.16, 6, 24, Math.PI), CLARA, a, 10.85, 0.36)
-    for (const [d, y, h] of [[-1.85, 11, 1.5], [1.85, 11, 1.5], [0, 11.1, 1.7]]) for (const g of santo(h, k + d)) l.pon(g, PALIDA, a + d, y, 0.55)
+    cuadro(l, k === 31 ? Talla.adoracion : Talla.reyes, a, 2.1, 6.75, 9.45, 0.3)
+    l.pon(venera(1.9), CLARA, a, 10.85, 0.48).pon(new THREE.TorusGeometry(1.95, 0.16, 6, 24, Math.PI), CLARA, a, 10.85, 0.44)
+    for (const [d, y, h, quien] of [[-1.85, 11, 1.5, 'fraile'], [1.85, 11, 1.5, 'libro'], [0, 11.1, 1.7, k === 31 ? 'monja' : 'vara']] as const) l.santo(h, quien, PALIDA, a + d, y, 0.64)
   }
   for (const a of [5, 23.5, 38]) ventana(l, a, 1.6, 6.8, 9.2)
 }

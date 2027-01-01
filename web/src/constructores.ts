@@ -1,13 +1,15 @@
 import * as THREE from 'three'
 import { materialCalle } from './centro'
 import { alturaPlana, azar, type Malla } from './datos'
-import { formaSeto } from './materiales'
+import { arboleda } from './arboles'
 import { leeModelo } from './recursos'
 
 /** Centro del conjunto y rumbo del camellón, en metros. */
 const X = 2485, Y = -625.86, RUMBO = Math.atan2(-4.2, 20.5)
 /** Fuerza de la luz que lo alumbra de noche. */
 const REFLECTOR = 0.5
+/** Desde aquí se pide el modelo: más lejos mide menos de diez pixeles. */
+const PIDE = 2000
 /** Media anchura del arriate a lo largo del camellón: angosto junto a la caja de agua y en punta hacia el oriente. */
 const PERFIL: [number, number][] = [[-9.6, 0], [-9.45, 1.4], [-9, 2.2], [-8, 2.7], [-5, 2.95], [4, 2.95], [7, 2.7], [9.4, 2.15], [11.2, 1.5], [12.4, 0.8], [12.9, 0]]
 
@@ -17,7 +19,8 @@ export class Constructores {
   private noche = { value: 0 }
   private piezas = new Set<THREE.MeshStandardMaterial>()
   private cerca: THREE.Object3D | null = null; private lejos: THREE.Object3D | null = null
-  constructor(relieve: Malla, hojas: THREE.Material, movil: boolean, cambio: () => void) {
+  private pedido = false; private base = new THREE.Group()
+  constructor(relieve: Malla, hojas: THREE.Material, private cambio: () => void) {
     const c = Math.cos(RUMBO), s = Math.sin(RUMBO)
     /** De metros sobre el camellón (u a lo largo, v a la izquierda) a la escena. */
     const en = (u: number, v: number, sube: number) => { const x = X + c * u - s * v, y = Y + s * u + c * v; return new THREE.Vector3(x, alturaPlana(relieve, x, y) + sube, -y) }
@@ -56,13 +59,14 @@ export class Constructores {
       previo = q
       donde.push([q.x, q.y, 0.78 + r() * 0.22])
     }
-    const setos = new THREE.InstancedMesh(formaSeto(movil), hojas, donde.length), m = new THREE.Matrix4(), k = new THREE.Color()
-    donde.forEach(([u, v, e], i) => {
-      setos.setMatrixAt(i, m.compose(en(u, v, 0.22), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.3), new THREE.Vector3(e, e * 0.92, e)))
-      setos.setColorAt(i, k.setHSL(0.235 + r() * 0.05, 0.42 + r() * 0.12, 0.2 + r() * 0.06))
-    })
-    setos.castShadow = setos.receiveShadow = true
-    this.grupo.add(setos)
+    this.grupo.add(arboleda(hojas, donde.map(([u, v, e]) => {
+      const { x, y, z } = en(u, v, 0.22)
+      return { x, y, z, alto: e * 0.92, ancho: 1.08, giro: r() * 6.3, color: new THREE.Color().setHSL(0.235 + r() * 0.05, 0.42 + r() * 0.12, 0.2 + r() * 0.06), especie: 'seto', brillo: 0.3 }
+    })))
+    this.base.position.copy(en(0, 0, 0.26)); this.base.rotation.y = RUMBO
+    this.grupo.add(this.base)
+  }
+  private pide() {
     leeModelo('./modelos/constructores.glb').then(escena => {
       this.cerca = escena.getObjectByName('monumento') ?? null; this.lejos = escena.getObjectByName('monumento_lejos') ?? null
       for (const o of [this.cerca, this.lejos]) if (o) {
@@ -74,18 +78,16 @@ export class Constructores {
           m.emissiveMap = m.map; m.emissive.copy(m.color).multiply(new THREE.Color(1, 0.72, 0.42)); m.emissiveIntensity = this.noche.value * REFLECTOR
           this.piezas.add(m)
         })
-        const base = new THREE.Group()
-        base.position.copy(en(0, 0, 0.26)); base.rotation.y = RUMBO
-        base.add(o)
-        this.grupo.add(base)
+        this.base.add(o)
       }
-      cambio()
+      this.cambio()
     }).catch(e => console.error('Sin el monumento a Los Constructores', e))
   }
-  /** El modelo ligero releva al completo cuando la cámara se aleja. */
+  /** Pide el monumento al acercarse. El modelo ligero releva al completo cuando la cámara se aleja. */
   mira(camara: THREE.Vector3) {
     const d = Math.hypot(camara.x - X, camara.z + Y), cerca = d < 170
     this.grupo.visible = d < 4000
+    if (!this.pedido && d < PIDE) { this.pedido = true; this.pide() }
     if (this.cerca) this.cerca.visible = cerca || !this.lejos
     if (this.lejos) this.lejos.visible = !cerca || !this.cerca
   }

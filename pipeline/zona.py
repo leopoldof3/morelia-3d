@@ -31,8 +31,39 @@ def hechos():
     return h
 
 
+def modelos():
+    """Planta de cada edificio con modelo propio, medida por web/herramientas/huellas.mjs en celdas de medio metro."""
+    import numpy as np
+    import shapely
+    d = json.loads((RAIZ / "pipeline/huellas.json").read_text())
+    salida = []
+    for tiras in d["plantas"].values():
+        y, x, n = (np.array(tiras).reshape(-1, 3) * d["paso"]).T
+        g = shapely.union_all(shapely.box(x, y, x + n, y + d["paso"]), grid_size=0.01)
+        # Cierra juntas y quita los escalones de la cuadrícula
+        g = g.buffer(0.3, join_style="mitre").buffer(-0.3, join_style="mitre").simplify(0.36)
+        salida += [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and not p.is_empty]
+    return salida
+
+
 def reservados():
     """Lugares con modelo propio donde los generadores no ponen árboles, postes ni autos."""
     from shapely.geometry import Polygon
     h = hechos()
-    return [Polygon(z).buffer(0) for k in ("quitar_huellas", "recortes", "reservado") for z in h.get(k, [])]
+    return [Polygon(z).buffer(0) for k in ("quitar_huellas", "recortes", "reservado") for z in h.get(k, [])] + modelos()
+
+
+CAJA = [("x", "<u2"), ("y", "<u2"), ("w", "<u2"), ("d", "<u2"), ("h", "u1"), ("a", "u1"), ("t", "u1"), ("s", "u1")]
+
+
+def guarda_cajas(cajas):
+    """lejos.bin: gzip con una columna por byte. En cada bloque van de mayor a menor, porque el visor solo dibuja las primeras cuando está lejos."""
+    import gzip
+    import numpy as np
+    (OUT / "lejos.bin").write_bytes(gzip.compress(cajas.view(np.uint8).reshape(-1, 12).T.tobytes(), 9, mtime=0))
+
+
+def lee_cajas():
+    import gzip
+    import numpy as np
+    return np.frombuffer(gzip.decompress((OUT / "lejos.bin").read_bytes()), np.uint8).reshape(12, -1).T.copy().view(CAJA)[:, 0]

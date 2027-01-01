@@ -7,11 +7,18 @@ bpy.ops.import_scene.gltf(filepath=glb)
 for o in list(bpy.data.objects):
     if o.name != nombre: bpy.data.objects.remove(o)
 o = bpy.data.objects[nombre]
-TINTE = dict(sedan=(.20, .23, .26), compacto=(.07, .16, .30), pickup=(.62, .64, .65), combi=(.03, .22, .07), camion=(.03, .12, .42), moto=(.5, .03, .02))[nombre.split('_')[0]]
+TINTE = dict(sedan=(.20, .23, .26), compacto=(.07, .16, .30), pickup=(.62, .64, .65), combi=(.03, .22, .07), camion=(.03, .12, .42), moto=(.5, .03, .02), suv=(.25, .03, .03), vocho=(.10, .28, .30)).get(nombre.split('_')[0], (.7, .7, .7))
+import json, struct
+B = open(glb, 'rb').read(); BASE = {m['name']: m['pbrMetallicRoughness'].get('baseColorFactor', [1, 1, 1, 1]) for m in json.loads(B[20:20 + struct.unpack('<I', B[12:16])[0]])['materials']}
 for m in bpy.data.materials:
     b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if m.node_tree else None
     if b and m.name.startswith('tinte'): b.inputs['Base Color'].default_value = (*TINTE, 1)
     if b and m.name.startswith('ropa'): b.inputs['Base Color'].default_value = (.12, .2, .28, 1)
+    if b and m.name.split('.')[0] in ('vidrio', 'mica') and '_' not in nombre:
+        b.inputs['Alpha'].default_value = .35 if m.name.startswith('vidrio') else .1; m.surface_render_method = 'BLENDED'
+    elif b:   # oclusión horneada
+        nt = m.node_tree; at = nt.nodes.new('ShaderNodeAttribute'); at.attribute_name = o.data.color_attributes[0].name; sp = nt.nodes.new('ShaderNodeSeparateColor'); mx = nt.nodes.new('ShaderNodeVectorMath')
+        mx.operation = 'SCALE'; mx.inputs[0].default_value = (b.inputs['Base Color'].default_value if m.name.split('.')[0] in ('tinte', 'ropa') else BASE[m.name.split('.')[0]])[:3]; nt.links.new(at.outputs['Color'], sp.inputs[0]); nt.links.new(sp.outputs[0], mx.inputs['Scale']); nt.links.new(mx.outputs[0], b.inputs['Base Color'])
 s = bpy.context.scene
 s.render.engine = 'BLENDER_EEVEE'; s.eevee.taa_render_samples = 24
 s.view_settings.view_transform = 'AgX'

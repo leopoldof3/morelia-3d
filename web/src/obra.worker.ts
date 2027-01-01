@@ -1,20 +1,24 @@
 /** Levanta la geometría de un bloque fuera del hilo principal. */
 import { Color, Euler, Matrix4, Quaternion, ShapeUtils, Vector2, Vector3 } from 'three'
-import { PISO, TIENDAS, TONOS, VANO } from './colores'
+import { PISO, Planta, TIENDAS, TONOS, uso, VANO } from './colores'
 import { calles } from './calles'
-import { altura, azar, esquina, LADO, metros, type Bloque, type Construido, type Lote, type Malla } from './datos'
+import { alturaPlana, azar, esquina, LADO, metros, type Bloque, type Construido, type Lote, type Malla } from './datos'
 
 class Obra {
-  pos: number[] = []; nor: number[] = []; col: number[] = []; uv: number[] = []
+  pos: number[] = []; nor: number[] = []; col: number[] = []; uv: number[] = []; tra: number[] = []
+  /** Solo en las fachadas: ancho y alto de vano, semilla y uso de lo que se ponga enseguida. */
+  trama?: number[]
+  ponTrama(w: number, h: number, semilla: number, que: number) { const mide = (v: number) => Math.min(255, Math.max(1, Math.round(v * 25))); this.trama = [mide(w), mide(h), semilla, que] }
   tri(a: number[], b: number[], c: number[], n: number[], k: Color, uv = [0, 0, 0, 0, 0, 0], clase = 255) {
     this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2])
     for (let i = 0; i < 3; i++) {
       this.nor.push(n[0] * 127, n[1] * 127, n[2] * 127, 0)
       this.col.push(k.r * 255, k.g * 255, k.b * 255, clase)
+      if (this.trama) this.tra.push(...this.trama)
     }
     this.uv.push(uv[0], uv[1], uv[2], uv[3], uv[4], uv[5])
   }
-  muro(p: Vector2, q: Vector2, y0: number, y1: number, k: Color, u0 = 0, u1 = 0, v0 = 0, v1 = 0) {
+  muro(p: Vector2, q: Vector2, y0: number, y1: number, k: Color, u0 = 0, u1 = 0, v0 = 0, v1 = 0, pie = true) {
     const l = p.distanceTo(q) || 1, n = [(q.y - p.y) / l, 0, (q.x - p.x) / l]
     const a = [p.x, y0, -p.y], b = [q.x, y0, -q.y], c = [q.x, y1, -q.y], d = [p.x, y1, -p.y]
     // Oclusión suave en la base del paño. Se interpola con los colores ya
@@ -22,6 +26,7 @@ class Obra {
     const color0 = this.col.length
     this.tri(a, b, c, n, k, [u0, v0, u1, v0, u1, v1])
     this.tri(a, c, d, n, k, [u0, v0, u1, v1, u0, v1])
+    if (!pie) return
     const sombra = 1 - .36 * Math.min(1, (y1 - y0) / 2.5)
     for (const i of [0, 4, 12]) for (let j = 0; j < 3; j++) this.col[color0 + i + j] *= sombra
   }
@@ -40,7 +45,7 @@ class Obra {
     }
   }
   lote(): Lote {
-    return { pos: new Float32Array(this.pos), nor: new Int8Array(this.nor), col: new Uint8Array(this.col), uv: new Float32Array(this.uv) }
+    return { pos: new Float32Array(this.pos), nor: new Int8Array(this.nor), col: new Uint8Array(this.col), uv: new Float32Array(this.uv), tra: new Uint8Array(this.tra) }
   }
 }
 
@@ -51,7 +56,7 @@ const puntos = (ring: number[]) => {
 
 const CANTERA = new Color('#e2c9ba'), SOMBRA = new Color('#8d766b'), HIERRO = new Color('#4a4340'), CUARTO = new Color('#d5cabc')
 const LONAS = ['#a8433a', '#2f6b5a', '#c9a24a', '#3d5f8c', '#8a3f55', '#d8d0c4'].map(c => new Color(c))
-const LAMINA = 120, AZOTEA = 200, METAL = new Color('#b9bcbc'), PANEL = new Color('#26344c'), GAS = new Color('#e4e2dc'), TABIQUE = new Color('#a5603f'), BLOCK = new Color('#9a968e')
+const LONA = 40, LAMINA = 120, AZOTEA = 200, METAL = new Color('#b9bcbc'), PANEL = new Color('#26344c'), GAS = new Color('#e4e2dc'), TABIQUE = new Color('#a5603f'), BLOCK = new Color('#9a968e')
 let portales: number[][] = [], ladoCampo = 1024
 
 const m0 = (p: Vector2, q: Vector2) => p.distanceTo(q)
@@ -65,6 +70,38 @@ const dentro = (r: Vector2[], x: number, y: number) => {
   return si
 }
 
+type Vecino = { ring: Vector2[]; techo: number; x0: number; y0: number; x1: number; y1: number }
+/** Casas del bloque por cuadros de 25 m, para saber qué le tapa a cada lado su vecina. */
+class Vecindario {
+  private cuadros = new Map<number, Vecino[]>()
+  pon(ring: Vector2[], techo: number) {
+    const xs = ring.map(p => p.x), ys = ring.map(p => p.y), v = { ring, techo, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }
+    for (let i = Math.floor(v.x0 / 25); i <= v.x1 / 25; i++) for (let j = Math.floor(v.y0 / 25); j <= v.y1 / 25; j++) { const k = i * 1e4 + j, l = this.cuadros.get(k); l ? l.push(v) : this.cuadros.set(k, [v]) }
+  }
+  /** Tramos libres de un lado, en metros desde p: donde no hay otra casa, más alta que `sobre`, a menos de `hondo` metros. Los de menos de `minimo` no cuentan. */
+  libres(ring: Vector2[], p: Vector2, q: Vector2, hondo: number, sobre: number, minimo: number) {
+    const L = m0(p, q) || 1, ux = (q.x - p.x) / L, uy = (q.y - p.y) / L, tapan: number[][] = [], vistos = new Set<Vecino>()
+    const [x0, x1, y0, y1] = [Math.min(p.x, q.x) + Math.min(0, uy * hondo), Math.max(p.x, q.x) + Math.max(0, uy * hondo), Math.min(p.y, q.y) + Math.min(0, -ux * hondo), Math.max(p.y, q.y) + Math.max(0, -ux * hondo)]
+    for (let i = Math.floor(x0 / 25); i <= x1 / 25; i++) for (let j = Math.floor(y0 / 25); j <= y1 / 25; j++) for (const v of this.cuadros.get(i * 1e4 + j) ?? []) {
+      if (v.ring === ring || v.techo < sobre || v.x0 > x1 || v.x1 < x0 || v.y0 > y1 || v.y1 < y0 || vistos.has(v)) continue
+      vistos.add(v)
+      const en = v.ring.map(w => [(w.x - p.x) * ux + (w.y - p.y) * uy, (w.x - p.x) * uy - (w.y - p.y) * ux])
+      // Cortes de la vecina con varias paralelas al muro
+      for (let f = .2; f < hondo + .1; f += .9) {
+        const s: number[] = []
+        en.forEach(([a, b], k) => { const [c, d] = en[(k + 1) % en.length]; if (b > f !== d > f) s.push(a + (f - b) / (d - b) * (c - a)) })
+        s.sort((a, b) => a - b)
+        for (let k = 0; k + 1 < s.length; k += 2) if (s[k + 1] > .15 && s[k] < L - .15) tapan.push([s[k] - .25, s[k + 1] + .25])
+      }
+    }
+    if (!tapan.length) return [[0, L]]
+    const libre: number[][] = []
+    let desde = 0
+    for (const [a, b] of [...tapan.sort((a, b) => a[0] - b[0]), [L, L]]) { if (a - desde > minimo) libre.push([desde, a]); desde = Math.max(desde, b) }
+    return libre
+  }
+}
+
 /** Marco local de un muro: a sobre la fachada, f hacia la calle. */
 class Muro {
   largo: number
@@ -73,11 +110,11 @@ class Muro {
     const ux = (this.q.x - this.p.x) / this.largo, uy = (this.q.y - this.p.y) / this.largo
     return [this.p.x + ux * a + uy * f, y, -(this.p.y + uy * a - ux * f)]
   }
-  cara(e: number[][], k: Color, uv = [0, 0, 1, 0, 1, 1, 0, 1]) {
+  cara(e: number[][], k: Color, uv = [0, 0, 1, 0, 1, 1, 0, 1], clase = 255) {
     const [a, b, c, d] = e.map(v => this.en(v[0], v[1], v[2]))
     const n = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize().toArray()
-    this.o.tri(a, b, c, n, k, [uv[0], uv[1], uv[2], uv[3], uv[4], uv[5]])
-    this.o.tri(a, c, d, n, k, [uv[0], uv[1], uv[4], uv[5], uv[6], uv[7]])
+    this.o.tri(a, b, c, n, k, [uv[0], uv[1], uv[2], uv[3], uv[4], uv[5]], clase)
+    this.o.tri(a, c, d, n, k, [uv[0], uv[1], uv[4], uv[5], uv[6], uv[7]], clase)
   }
   /** Saliente con frente, tapa, fondo y costados. */
   saliente(a0: number, a1: number, y0: number, y1: number, f: number, k: Color, costados = true) {
@@ -91,8 +128,8 @@ class Muro {
 }
 
 /** Frente orientado a la avenida. Cancelería, marquesina y vitrinas iluminadas. */
-function comercio(liso: Obra, baja: Obra, p: Vector2, q: Vector2, piso: number, techo: number, semilla: number) {
-  const m = new Muro(liso, p, q), n = Math.max(1, Math.round(m.largo / 4.6))
+function comercio(liso: Obra, fachada: Obra, p: Vector2, q: Vector2, piso: number, techo: number, semilla: number, tipo: number, giro: number) {
+  const m = new Muro(liso, p, q), letrero = new Muro(fachada, p, q), n = Math.max(1, Math.round(m.largo / 4.6))
   const paso = m.largo / n, tono = LONAS[semilla % LONAS.length]
   const marco = new Color('#47484a'), frente = new Color('#efe8de')
   const viga = techo - .16
@@ -100,9 +137,12 @@ function comercio(liso: Obra, baja: Obra, p: Vector2, q: Vector2, piso: number, 
   m.saliente(0, m.largo, viga, techo, .98, frente)
   for (let j = 0; j < n; j++) {
     const a = j * paso, b = a + paso
-    const fila = ((semilla >> 3) + j) % TIENDAS.length
-    const opciones = TIENDAS[fila], col = opciones[(j + semilla) % opciones.length]
-    baja.muro(p.clone().lerp(q, j/n), p.clone().lerp(q, (j+1)/n), piso, techo, frente, (col + .08)/8, (col + .92)/8, .755 - fila / 4, .994 - fila / 4)
+    const col = giro * 8 + j
+    fachada.ponTrama(paso, techo - piso, semilla, uso(tipo, Planta.comercio))
+    fachada.muro(p.clone().lerp(q, j / n), p.clone().lerp(q, (j + 1) / n), piso, techo, frente, col, col + 1, 0, 1)
+    const w = Math.min(paso * .4, 1.6), c = a + paso / 2
+    fachada.ponTrama(w * 2, .42, semilla, uso(tipo, Planta.rotulo))
+    letrero.cara([[c - w, viga - .29, .99], [c + w, viga - .29, .99], [c + w, techo - .03, .99], [c - w, techo - .03, .99]], frente, [col, 0, col + 1, 0, col + 1, 1, col, 1])
     m.saliente(a, a + .16, piso, viga - .32, .23, marco)
     m.saliente(a + paso * .48, a + paso * .5, piso, viga - .32, .09, marco, false)
     m.saliente(a + .16, b, piso + .15, piso + .28, .19, frente, false)
@@ -111,9 +151,10 @@ function comercio(liso: Obra, baja: Obra, p: Vector2, q: Vector2, piso: number, 
 }
 
 /** Portal: arcos al frente y, atrás, un pasillo techado con locales. */
-function arcada(liso: Obra, baja: Obra, p: Vector2, q: Vector2, y0: number, alto: number, k: Color) {
-  const m = new Muro(liso, p, q), local = new Muro(baja, p, q), n = Math.max(1, Math.round(m.largo / 4)), w = m.largo / n
+function arcada(liso: Obra, fachada: Obra, p: Vector2, q: Vector2, y0: number, alto: number, k: Color, semilla: number) {
+  const m = new Muro(liso, p, q), local = new Muro(fachada, p, q), n = Math.max(1, Math.round(m.largo / 4)), w = m.largo / n
   const pilar = Math.min(0.42, w * 0.13), r = w / 2 - pilar, arranque = Math.min(alto - r - 0.5, 3.1), G = 0.55, F = -Math.min(3.8, m.largo * 0.8), y1 = y0 + alto
+  fachada.ponTrama(w, alto, semilla, uso(1, Planta.baja, 3))
   for (let i = 0; i < n; i++) {
     const a0 = i * w, c = a0 + w / 2
     for (const [x0, x1] of [[a0, a0 + pilar], [a0 + w - pilar, a0 + w]]) m.cara([[x0, y0 - 1, 0], [x1, y0 - 1, 0], [x1, y1, 0], [x0, y1, 0]], k)
@@ -126,8 +167,8 @@ function arcada(liso: Obra, baja: Obra, p: Vector2, q: Vector2, y0: number, alto
       m.cara([[xa, ya, 0], [xb, yb, 0], [xb, y1, 0], [xa, y1, 0]], k)
       m.cara([[xa, ya, -G], [xb, yb, -G], [xb, yb, 0], [xa, ya, 0]], CANTERA)
     }
-    const col = [0, 1, 2, 5][i % 4] / 8
-    local.cara([[a0, y0, F], [a0 + w, y0, F], [a0 + w, y1, F], [a0, y1, F]], k, [col, 0.005, col + 1 / 8, 0.005, col + 1 / 8, 0.245, col, 0.245])
+    const col = [0, 1, 2, 5][i % 4] + i * 8
+    local.cara([[a0, y0, F], [a0 + w, y0, F], [a0 + w, y1, F], [a0, y1, F]], k, [col, 0, col + 1, 0, col + 1, 1, col, 1])
   }
   m.cara([[0, y1, 0], [m.largo, y1, 0], [m.largo, y1, F], [0, y1, F]], SOMBRA)
   m.cara([[0, y0 + 0.22, 0], [m.largo, y0 + 0.22, 0], [m.largo, y0 + 0.22, F], [0, y0 + 0.22, F]], CANTERA)
@@ -196,26 +237,33 @@ function barda(liso: Obra, reja: Obra, [x0, y0, x1, y1, f, tipo, semilla]: NonNu
 }
 
 function construir(clave: string, b: Bloque, relieve: Malla): Construido {
-  const [ox, oy] = esquina(clave), suelo = (x: number, y: number) => altura(relieve, ox + x, oy + y)
+  const [ox, oy] = esquina(clave), suelo = (x: number, y: number) => alturaPlana(relieve, ox + x, oy + y)
   // Cada cuarto del bloque va aparte: solo se dibuja lo que entra en la vista
-  const partes = [0, 1, 2, 3].map(() => ({ fachada: new Obra(), liso: new Obra(), baja: new Obra(), reja: new Obra() }))
+  const partes = [0, 1, 2, 3].map(() => ({ fachada: new Obra(), liso: new Obra(), reja: new Obra() }))
   const cuarto = (x: number, y: number) => +(x > LADO / 2) + 2 * +(y > LADO / 2)
   const tinacos: number[] = [], tinacosClaros: number[] = [], suerte = azar(ox * 3 + oy)
-  for (const [alto, tipo, semilla, marcas, anillos] of b.e) {
-    const rings = anillos.map(puntos), ext = rings[0], h = alto / 10
-    const { fachada, liso, baja, reja } = partes[cuarto(ext[0].x, ext[0].y)]
-    const zs = ext.map(p => suelo(p.x, p.y))
+  const vecindario = new Vecindario(), casas = b.e.map(([alto, , , , anillos]) => {
+    const rings = anillos.map(puntos), ext = rings[0], zs = ext.map(p => suelo(p.x, p.y))
     // La azotea se mide desde el suelo medio y el muro baja hasta el punto más hondo
-    const y1 = zs.reduce((s, v) => s + v, 0) / zs.length + h, y0 = Math.min(...zs) - 0.6
+    const y1 = zs.reduce((s, v) => s + v, 0) / zs.length + alto / 10, y0 = Math.min(...zs) - 0.6
+    vecindario.pon(ext, y1)
+    return { rings, y0, y1 }
+  })
+  for (const [alto, anillo] of b.o ?? []) { const ring = puntos(anillo); vecindario.pon(ring, ring.reduce((s, p) => s + suelo(p.x, p.y), 0) / ring.length + alto / 10) }
+  for (const [n, [alto, tipo, semilla, marcas]] of b.e.entries()) {
+    const { rings, y0, y1 } = casas[n], ext = rings[0], h = alto / 10
+    const { fachada, liso, reja } = partes[cuarto(ext[0].x, ext[0].y)]
     const niveles = Math.max(1, Math.round((h - 0.3) / PISO[tipo])), tono = TONOS[tipo][semilla]
     const casa = tipo !== 1 && tipo !== 2, popular = tipo === 3
     // Los costados que asoman sobre el vecino casi nunca se aplanan en las colonias populares
     const ciego = popular && semilla % 20 < 13 ? (semilla % 20 < 9 ? TABIQUE : BLOCK) : tono.muro
-    const u = (semilla & 3) / 4
-    const filaVano = tipo === 1 ? 2 + (semilla & 1) : tipo === 2 || marcas.includes('2') || tipo === 4 || semilla % 10 ? (semilla >> 2) & 1 : 2
-    // Cada banda de 64 pisos codifica una fila distinta del atlas.
-    const v = filaVano * 64
     const enorme = tipo === 2 && niveles < 6 && Math.abs(ext.reduce((s, p, i) => s + p.x * ext[(i + 1) % ext.length].y - p.y * ext[(i + 1) % ext.length].x, 0)) > 7000
+    const altos = (p: Vector2, q: Vector2, y: number, vanos: number, pisos: number, i: number) => {
+      // Una franja sin altura de piso se queda ciega
+      if ((y1 - y) / pisos < 1.5) { if (y1 > y) liso.muro(p, q, y, y1, tono.muro); return }
+      fachada.ponTrama(m0(p, q) / vanos, (y1 - y) / pisos, semilla, uso(tipo, Planta.alta))
+      fachada.muro(p, q, y, y1, tono.muro, i * 8, i * 8 + vanos, 0, pisos, false)
+    }
     let k = 0
     for (const ring of rings) for (let i = 0; i < ring.length; i++) {
       const p = ring[i], q = ring[(i + 1) % ring.length], vanos = Math.floor(p.distanceTo(q) / VANO[tipo])
@@ -223,43 +271,87 @@ function construir(clave: string, b: Bloque, relieve: Malla): Construido {
       if (marca === 'x') continue
       if (tipo !== 1 && marca !== '0' && vanos >= 2 && h > 3.2) {
         const borde = new Muro(liso, p, q)
-        borde.saliente(0, borde.largo, y1 - .2, y1 + .02, .18, semilla % 3 ? tono.muro : CUARTO, false)
+        // En la esquina con otro frente la cornisa se alarga para cerrar; contra un muro ciego lleva tapa
+        const [antes, sigue] = [i + ring.length - 1, i + 1].map(j => {
+          const a = ring[j % ring.length], c = ring[(j + 1) % ring.length], m = marcas[k - 1 - i + j % ring.length], w = a.distanceTo(c)
+          if (m === '0' || m === 'x' || Math.floor(w / VANO[tipo]) < 2) return 0
+          // Hasta donde se cruzan las dos cornisas: más si la esquina es cerrada, menos si es abierta y nada si entra
+          const u = ((q.x - p.x) * (c.x - a.x) + (q.y - p.y) * (c.y - a.y)) / borde.largo / w, v = ((q.x - p.x) * (c.y - a.y) - (q.y - p.y) * (c.x - a.x)) / borde.largo / w * (j > i + 1 ? -1 : 1)
+          return Math.min(1.5, Math.max(0, v / Math.max(.2, 1 + u)))
+        })
+        const largo = (f: number) => [-f * antes, borde.largo + f * sigue] as const
+        borde.saliente(...largo(.18), y1 - .2, y1 + .02, .18, semilla % 3 ? tono.muro : CUARTO)
         if (casa && niveles > 1 && semilla % 3 === 1) {
-          const nivel = y1 - (h - 3.3) / (niveles - 1)
-          borde.saliente(0, borde.largo, nivel - .14, nivel + .06, .43, tono.muro)
+          // En una calle empinada cada lado arranca a su altura, y con él su entrepiso
+          const abajo = suelo((p.x + q.x) / 2, (p.y + q.y) / 2), sube = Math.min(y1, abajo + (marca === '2' ? 4.54 : PISO[tipo] + .4)), nivel = y1 - (y1 - sube) / (niveles - 1)
+          borde.saliente(...largo(.43), nivel - .14, nivel + .06, .43, tono.muro)
         }
       }
-      if (marca === '2' && h >= 3) {
-        const piso = suelo((p.x + q.x) / 2, (p.y + q.y) / 2) + .14
-        const techo = Math.min(piso + 4.4, y1)
-        liso.muro(p, q, y0, piso, tono.muro)
-        comercio(liso, baja, p, q, piso, techo, semilla)
-        if (y1 - techo > 2) fachada.muro(p, q, techo, y1, tono.muro, u, u + Math.max(1, vanos) / 4, v, v + Math.max(1, niveles - 1))
+      const suelo0 = suelo((p.x + q.x) / 2, (p.y + q.y) / 2), libres = (hondo: number, minimo: number) => vecindario.libres(ring, p, q, hondo, suelo0 + 1, minimo), largo = m0(p, q), punto = (a: number) => p.clone().lerp(q, a / largo)
+      /** En las calles empinadas la planta baja se escalona cada medio metro, para que ninguna puerta quede en el aire ni enterrada. */
+      const escalones = (a: number, b: number) => {
+        const sondas = Math.ceil((b - a) / 3), zs = Array.from({ length: sondas + 1 }, (_, k) => { const s = punto(a + (b - a) * k / sondas); return suelo(s.x, s.y) })
+        const baja = Math.max(...zs) - Math.min(...zs), n = Math.max(1, Math.min(Math.ceil(baja / .6), Math.floor((b - a) / 2.8)))
+        return Array.from({ length: n }, (_, k) => { const c = a + (b - a) * k / n, d = a + (b - a) * (k + 1) / n, m = punto((c + d) / 2); return [c, d, suelo(m.x, m.y)] })
+      }
+      /** Planta baja con lo que quepa entero en cada tramo libre; lo que tapa la vecina queda ciego. */
+      const baja = (sube: number, fila: number, col: number, desde = 0, hasta = largo) => {
+        let a = desde
+        const tramos = libres(2, 2.4).map(([c, d]) => [Math.max(desde, c), Math.min(hasta, d)]).filter(([c, d]) => d - c > 2.4)
+        for (const [c, d] of [...tramos, [hasta, hasta]]) {
+          if (c - a > .01) liso.muro(punto(a), punto(c), y0, sube, tono.muro)
+          a = d
+          if (d === c) continue
+          let u = col + i * 8
+          for (const [s, e, z] of escalones(c, d)) {
+            const k = Math.max(1, Math.floor((e - s) / VANO[tipo])), piso = z + .1
+            if (sube - piso < 2.2) { liso.muro(punto(s), punto(e), y0, sube, tono.muro); continue }
+            if (piso > y0) liso.muro(punto(s), punto(e), y0, piso, tono.muro)
+            fachada.ponTrama((e - s) / k, sube - piso, semilla, uso(tipo, Planta.baja, fila))
+            fachada.muro(punto(s), punto(e), piso, sube, tono.muro, u, u += k, 0, 1)
+          }
+        }
+      }
+      // Un frente de avenida que otra casa tapa a pocos metros no lleva locales
+      const frentes = marca === '2' && h >= 3 ? libres(8, 3.5) : []
+      if (frentes.length) {
+        const techo = Math.min(suelo0 + 4.54, y1)
+        let a = 0
+        for (const [j, [c, d]] of [...frentes, [largo, largo]].entries()) {
+          if (c - a > .01) baja(techo, 1, 4, a, c)
+          if (d > c) for (const [s, e, z] of escalones(c, d)) {
+            const piso = z + .14, cabe = techo - piso > 2.7
+            liso.muro(punto(s), punto(e), y0, cabe ? piso : techo, tono.muro)
+            if (cabe) comercio(liso, fachada, punto(s), punto(e), piso, techo, semilla, tipo, i + j * 3 + Math.round(s / 4))
+          }
+          a = d
+        }
+        if (y1 - techo > 2) altos(p, q, techo, Math.max(1, vanos), Math.max(1, niveles - 1), i)
         else if (techo < y1) liso.muro(p, q, techo, y1, tono.muro)
       }
       else if (marca === '0' || !vanos || h <= 2.6) liso.muro(p, q, y0, y1, marca === '0' ? ciego : tono.muro)
       else {
         // La planta baja arranca en la banqueta y lleva puertas y locales
-        const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, piso = suelo(mx, my) + 0.1, sube = Math.min(y1, niveles === 1 ? y1 : piso + PISO[tipo] + 0.3)
+        const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, piso = suelo0 + 0.1, sube = Math.min(y1, niveles === 1 ? y1 : piso + PISO[tipo] + 0.3)
         // En las colonias solo hay local en una de cada cuatro esquinas; lo demás es portón, puerta y ventana
         const previa = marcas[k - 2], esquinera = i > 0 && previa === '1' && ring[i - 1].distanceTo(p) > 5 && m0(p, q) > 5
-        const tienda = !casa || esquinera && (semilla >> 3) % 4 === 0
-        const fila = tipo === 1 ? 2 + (semilla >> 4 & 1) : casa && !tienda ? 1 : semilla >> 4 & 1
-        const col = casa && !tienda ? [4, 5, 7, 5][(semilla >> 1) + i & 3] : (semilla + i * 3) % 8, m = new Muro(liso, p, q)
+        const tienda = tipo === 1 || (!casa || esquinera && (semilla >> 3) % 4 === 0) && libres(6, 2.4).reduce((s, [a, b]) => s + b - a, 0) > largo / 2
+        const fila = tipo === 1 ? 2 + (semilla >> 4 & 1) : !tienda ? 1 : semilla >> 4 & 1
+        const col = !tienda ? [4, 5, 7, 5][(semilla >> 1) + i & 3] : (semilla + i * 3) % 8, m = new Muro(liso, p, q)
         const portal = tipo === 1 && h > 5 && m.largo > 5 && portales.some(([a, b, c, d]) => {
           const giro = Math.abs((q.x - p.x) * (d - b) - (q.y - p.y) * (c - a)) / (m.largo * (Math.hypot(c - a, d - b) || 1))
           return giro < 0.35 && distancia(mx + ox, my + oy, a, b, c, d) < 6.5
         })
-        if (portal) arcada(liso, baja, p, q, piso, sube - piso, tono.muro)
+        if (portal) arcada(liso, fachada, p, q, piso, sube - piso, tono.muro, semilla)
+        else if (sube - piso < 2.2) { if (sube > y0) liso.muro(p, q, y0, sube, tono.muro) }
         else {
-          if (piso > y0) liso.muro(p, q, y0, piso, tono.muro)
-          baja.muro(p, q, piso, sube, tono.muro, col / 8, (col + vanos) / 8, 0.75 - fila / 4 + 0.004, 1 - fila / 4 - 0.004)
+          baja(sube, fila, col)
         }
         // Las naves muy grandes y una de cada tres de las demás dejan ciego el muro de arriba
         if (niveles > 1 && y1 > sube && tipo === 2 && (enorme || semilla % 3 === 0)) liso.muro(p, q, sube, y1, tono.muro)
-        else if (niveles > 1 && y1 > sube) fachada.muro(p, q, sube, y1, tono.muro, u, u + vanos / 4, v, v + niveles - 1)
+        else if (niveles > 1 && y1 > sube) altos(p, q, sube, vanos, niveles - 1, i)
         if (tipo === 1) {
-          const paso = m.largo / vanos, rejas = new Muro(reja, p, q), planta = (y1 - sube) / Math.max(1, niveles - 1)
+          const paso = m.largo / vanos, despejado = libres(2, 0)[0]?.[1] === largo, rejas = new Muro(reja, p, q), planta = (y1 - sube) / Math.max(1, niveles - 1)
           m.saliente(-0.1, m.largo + 0.1, y1 - 0.32, y1 + 0.04, 0.32, CANTERA)
           m.saliente(0, m.largo, sube - .18, sube, .22, CANTERA)
           for (let a = 0; a < vanos; a++) {
@@ -273,10 +365,10 @@ function construir(clave: string, b: Bloque, relieve: Malla): Construido {
               rejas.cara([[c - w, by, 0], [c - w, by, f], [c - w, by + H, f], [c - w, by + H, 0]], HIERRO)
               rejas.cara([[c + w, by, f], [c + w, by, 0], [c + w, by + H, 0], [c + w, by + H, f]], HIERRO)
             }
-            if (!portal && TIENDAS[fila].includes((col + a) % 8) && suerte() < 0.4) {
+            if (!portal && despejado && TIENDAS[fila].includes((col + a) % 8) && suerte() < 0.4) {
               const w = paso * 0.42, y = piso + 2.95, lona = LONAS[Math.floor(suerte() * LONAS.length)]
-              m.cara([[c - w, y - 0.55, 1.15], [c + w, y - 0.55, 1.15], [c + w, y, 0.03], [c - w, y, 0.03]], lona)
-              m.cara([[c - w, y - 0.78, 1.15], [c + w, y - 0.78, 1.15], [c + w, y - 0.55, 1.15], [c - w, y - 0.55, 1.15]], lona)
+              m.cara([[c - w, y - 0.55, 1.15], [c + w, y - 0.55, 1.15], [c + w, y, 0.03], [c - w, y, 0.03]], lona, undefined, LONA)
+              m.cara([[c - w, y - 0.78, 1.15], [c + w, y - 0.78, 1.15], [c + w, y - 0.55, 1.15], [c - w, y - 0.55, 1.15]], lona, undefined, LONA)
             }
           }
         }
@@ -372,7 +464,7 @@ function construir(clave: string, b: Bloque, relieve: Malla): Construido {
     color.toArray(suyos.color, suyos.color.length)
   }
   return { clave, partes: partes.map((o, i) => ({
-    fachada: o.fachada.lote(), liso: o.liso.lote(), baja: o.baja.lote(), reja: o.reja.lote(),
+    fachada: o.fachada.lote(), liso: o.liso.lote(), reja: o.reja.lote(),
     bosque: [bosque[i], podados[i]].map(v => ({ matriz: new Float32Array(v.matriz), color: new Float32Array(v.color) })),
   })), tinacos: new Float32Array(tinacos), tinacosClaros: new Float32Array(tinacosClaros), calles: via }
 }
@@ -386,6 +478,6 @@ self.onmessage = ({ data }: MessageEvent<{ relieve: Malla; portales: number[][];
     return
   }
   const c = construir(data.clave, data.bloque, relieve)
-  const buffers = c.partes.flatMap(o => [...[o.fachada, o.liso, o.baja, o.reja].flatMap(l => [l.pos, l.nor, l.col, l.uv]), ...o.bosque.flatMap(v => [v.matriz, v.color])]).concat(Object.values(c.calles).filter(v => typeof v === 'object') as never, c.tinacos as never, c.tinacosClaros as never).map(a => a.buffer as ArrayBuffer)
+  const buffers = c.partes.flatMap(o => [...[o.fachada, o.liso, o.reja].flatMap(l => [l.pos, l.nor, l.col, l.uv, l.tra]), ...o.bosque.flatMap(v => [v.matriz, v.color])]).concat(Object.values(c.calles).filter(v => typeof v === 'object') as never, c.tinacos as never, c.tinacosClaros as never).map(a => a.buffer as ArrayBuffer)
   self.postMessage(c, { transfer: buffers })
 }

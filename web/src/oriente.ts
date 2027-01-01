@@ -1,9 +1,8 @@
 import * as THREE from 'three'
 import { Talla } from './talla'
-import { altura, type Malla } from './datos'
-import { CANTERA, CLARA, cupulaMayor, HIERRO, HUECO, Modelo, OSCURA, torre } from './modelo'
+import { altura, azar, type Malla } from './datos'
+import { CANTERA, CLARA, cupulaMayor, farola, HIERRO, HUECO, Modelo, OSCURA, torre } from './modelo'
 import { azotea, lados, Lienzo, nivel, patio, piso, recta, type Punto, type Suelo } from './palacios'
-import { facetas } from './torres'
 
 const TEJA = '#b4553f', PASTO = '#7d9a4e'
 
@@ -73,138 +72,41 @@ export function acueducto(relieve: Malla) {
   return [sillar, tosca]
 }
 
-/** Fuente de Las Tarascas: dos tazones de cantera, pedestal de tres anillos y tres mujeres purépechas que levantan una batea ancha de frutas. */
-export function tarascas() {
-  const m = new Modelo(), v = (p: number[][]) => p.map(q => new THREE.Vector2(q[0], q[1])), P = '#a68474', PC = '#b99888', PO = '#8d7061', AG = '#4d625f', BR = '#74807a', BO = '#59635d'
-  const taza = (r: number, y0: number, y1: number, n: number) => m.add(facetas(new THREE.LatheGeometry(v([[r, y0], [r, y1 - 0.5], [r + 0.1, y1 - 0.4], [r - 0.04, y1 - 0.3], [r + 0.16, y1 - 0.16], [r + 0.16, y1], [r - 0.42, y1], [r - 0.46, y1 - 0.4]]), n)), P)
-  taza(7.05, -1, 1.15, 40); taza(4.8, 0.5, 2.2, 30)
-  m.add(new THREE.CircleGeometry(6.62, 40).rotateX(-Math.PI / 2), AG, 0, 0.92).add(new THREE.CircleGeometry(4.38, 30).rotateX(-Math.PI / 2), AG, 0, 1.98)
-  // Pedestal escalonado, con discos labrados en el anillo de arriba
-  for (const [r, y0, y1, c] of [[2.75, 1.4, 2.55, P], [2.4, 2.55, 2.95, PC], [2.05, 2.95, 3.35, P]] as [number, number, number, string][]) m.add(facetas(new THREE.CylinderGeometry(r, r, y1 - y0, 30)), c, 0, (y0 + y1) / 2)
-  for (let i = 0; i < 30; i++) { const a = i * Math.PI / 15; m.add(new THREE.CylinderGeometry(0.12, 0.12, 0.08, 8).rotateX(Math.PI / 2), PO, Math.sin(a) * 2.41, 2.75, Math.cos(a) * 2.41, a) }
-  // Falda recta de pliegues, abierta apenas en el ruedo
-  const falda = () => {
-    const g = new THREE.CylinderGeometry(1, 1, 1, 30, 6, true).translate(0, 0.5, 0), p = g.attributes.position, perfil = [0.64, 0.56, 0.5, 0.46, 0.43, 0.41, 0.38]
-    for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i), k = Math.round(y * 6), a = Math.atan2(p.getX(i), p.getZ(i)), r = perfil[k] * (1 + 0.075 * (1 - y * 0.6) * Math.cos(a * 10))
-      p.setXYZ(i, Math.sin(a) * r, y * 1.36, Math.cos(a) * r)
-    }
-    g.computeVertexNormals()
-    return g
+/** Arriate de Las Tarascas: flores, guarnición pintada y postes con cadena. La fuente y las mujeres las pone `Esculturas`. */
+export function arriateTarascas() {
+  const m = new Modelo(), r = azar(1984)
+  m.add(new THREE.RingGeometry(7, 8.3, 40).rotateX(-Math.PI / 2), '#4c5f33', 0, 0.7)
+  // Matas bajas y, encima, las flores en manchones de un solo color
+  const FLOR = ['#c8323a', '#e9e3da', '#c8323a', '#d4607f', '#e2b23a']
+  for (let i = 0; i < 1150; i++) {
+    const a = r() * Math.PI * 2, d = 7.36 + r() * 0.78, mata = i % 5 === 0, e = mata ? 0.1 + r() * 0.07 : 0.085 + r() * 0.05
+    const c = new THREE.Color(mata ? '#5c7a37' : FLOR[Math.floor(a / Math.PI / 2 * 20) % 5]).multiplyScalar(0.8 + r() * 0.35)
+    m.add((mata ? new THREE.IcosahedronGeometry(e) : new THREE.OctahedronGeometry(e)).scale(1, mata ? 0.7 : 0.6, 1), '#' + c.getHexString(), Math.sin(a) * d, mata ? 0.73 : 0.79 + r() * 0.08, Math.cos(a) * d, r() * 3)
   }
-  const Y = 3.35
-  for (let i = 0; i < 3; i++) {
-    const a = i * Math.PI * 2 / 3 + 0.4, s = Math.sin(a), c = Math.cos(a)
-    // `t` va de lado y `f` hacia afuera, hacia donde mira cada mujer
-    const en = (t: number, y: number, f: number) => new THREE.Vector3(s * (0.95 + f) + c * t, Y + y, c * (0.95 + f) - s * t)
-    const pon = (g: THREE.BufferGeometry, t: number, y: number, f: number, color = BR) => { const q = en(t, y, f); m.add(g, color, q.x, q.y, q.z, a) }
-    const palo = (p: THREE.Vector3, q: THREE.Vector3, r0: number, r1: number, color = BR) => { const d = q.clone().sub(p), o = p.clone().add(q).multiplyScalar(0.5); m.add(new THREE.CylinderGeometry(r1, r0, d.length(), 8).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())), color, o.x, o.y, o.z) }
-    pon(falda(), 0, 0, 0)
-    pon(new THREE.TorusGeometry(0.375, 0.06, 6, 18).rotateX(Math.PI / 2).scale(1, 1.5, 0.92), 0, 1.4, 0, BO)
-    pon(new THREE.LatheGeometry(v([[0.265, 0], [0.24, 0.16], [0.27, 0.36], [0.33, 0.56], [0.31, 0.68], [0.15, 0.78], [0.095, 0.84], [0.09, 0.98]]), 16).scale(1.24, 1, 0.95), 0, 1.44, 0)
-    for (const l of [-1, 1]) {
-      pon(new THREE.SphereGeometry(0.13, 8, 6), l * 0.16, 1.87, 0.23)
-      // Brazos en alto hasta la batea, con el codo apenas abierto
-      const hombro = en(l * 0.37, 2.06, 0), codo = en(l * 0.56, 2.5, 0.05), mano = en(l * 0.56, 2.98, 0.02)
-      palo(hombro, codo, 0.135, 0.11); palo(codo, mano, 0.11, 0.075)
-      m.add(new THREE.SphereGeometry(0.145, 8, 6), BR, hombro.x, hombro.y, hombro.z).add(new THREE.SphereGeometry(0.115, 8, 6), BR, codo.x, codo.y, codo.z).add(new THREE.SphereGeometry(0.105, 7, 5).scale(1, 0.6, 1), BR, mano.x, mano.y, mano.z)
-      palo(en(l * 0.1, 2.5, -0.08), en(l * 0.14, 1.75, -0.32), 0.05, 0.035, BO)
-    }
-    pon(new THREE.SphereGeometry(0.175, 12, 9).scale(0.86, 1.2, 1).rotateX(-0.25), 0, 2.52, 0.04)
-    pon(new THREE.SphereGeometry(0.19, 12, 7, 0, Math.PI * 2, 0, 1.75).scale(0.95, 1.15, 1).rotateX(-0.55), 0, 2.54, -0.02, BO)
-    pon(new THREE.ConeGeometry(0.03, 0.08, 5).rotateX(1.2), 0, 2.51, 0.22)
-  }
-  // Batea ancha y la fruta que la colma, casi al ras
-  const B = Y + 2.95
-  m.add(new THREE.LatheGeometry(v([[0, 0], [0.8, 0.04], [1.35, 0.2], [1.72, 0.52], [1.8, 0.84], [1.66, 1.05], [1.1, 1.22], [0, 1.32]]), 36), BR, 0, B)
-  for (let k = 0; k < 4; k++) m.add(new THREE.TorusGeometry([0.9, 1.31, 1.59, 1.79][k], 0.035, 4, 30).rotateX(Math.PI / 2), BO, 0, B + [0.04, 0.19, 0.42, 0.76][k])
-  for (let i = 0; i < 74; i++) {
-    const r = 0.205 * Math.sqrt(i), t = i * 2.4, e = 0.13 + (i * 7 % 5) * 0.022
-    m.add(new THREE.SphereGeometry(e, 7, 5).scale(1, i % 3 ? 0.9 : 1.35, 1), i % 3 ? BR : BO, Math.sin(t) * r, B + 1.32 - 0.42 * (r / 1.78) ** 2, Math.cos(t) * r)
-  }
-  // Arriate de flores, guarnición pintada y postes con cadena
-  m.add(new THREE.RingGeometry(7, 8.3, 40).rotateX(-Math.PI / 2), '#5f7d3c', 0, 0.5)
-  const FLOR = ['#c23a3f', '#d8688c', '#c23a3f', '#e2b23a']
-  for (let i = 0; i < 300; i++) { const a = i * Math.PI / 150, r = 7.4 + (i % 3) * 0.32; m.add(new THREE.IcosahedronGeometry(0.16 + (i % 4) * 0.03, 0), i % 7 === 3 ? '#4f7030' : FLOR[Math.floor(i / 9) % 4], Math.sin(a) * r, 0.6, Math.cos(a) * r) }
   for (let i = 0; i < 24; i++) {
-    const a = i * Math.PI / 12, c = i % 2 ? '#d9a02c' : '#c9652e'
-    m.add(new THREE.CylinderGeometry(8.5, 8.5, 1.22, 3, 1, true, a, Math.PI / 12), c)
-    m.add(new THREE.RingGeometry(8.24, 8.5, 3, 1, a - Math.PI / 2, Math.PI / 12).rotateX(-Math.PI / 2), c, 0, 0.61)
+    const a = i * Math.PI / 12, c = i % 2 ? '#d9b04a' : '#c7774a'
+    for (const k of [0.25, 0.75]) { const g = a + k * Math.PI / 12; m.caja(1.12, 0.26, -0.8, 0.81, Math.sin(g) * 8.36, Math.cos(g) * 8.36, c, g) }
     const x = Math.sin(a) * 8.37, z = Math.cos(a) * 8.37, x1 = Math.sin(a + Math.PI / 12) * 8.37, z1 = Math.cos(a + Math.PI / 12) * 8.37, w = Math.hypot(x1 - x, z1 - z)
-    m.prisma(0.06, 7, 0.55, 1.3, x, z, '#33363a').add(new THREE.SphereGeometry(0.09, 7, 5), '#33363a', x, 1.35, z)
-    const caida = (t: number) => 1.2 - 0.9 * t * (1 - t)
+    m.prisma(0.06, 7, 0.75, 1.5, x, z, '#33363a').add(new THREE.SphereGeometry(0.09, 7, 5), '#33363a', x, 1.55, z)
+    const caida = (t: number) => 1.4 - 0.9 * t * (1 - t)
     for (let k = 0; k < 4; k++) { const t0 = k / 4, t1 = t0 + 0.25, h = caida(t1) - caida(t0); m.add(new THREE.CylinderGeometry(0.02, 0.02, Math.hypot(w / 4, h), 4).rotateZ(Math.PI / 2 + Math.atan2(h, w / 4)), '#33363a', x + (x1 - x) * (t0 + 0.125), (caida(t0) + caida(t1)) / 2, z + (z1 - z) * (t0 + 0.125), Math.atan2(-(z1 - z), x1 - x)) }
   }
   return m
 }
-/** Cuatro penachos de espuma junto al tazón de arriba. Van con material translúcido. */
-export function espumaTarascas() {
-  const m = new Modelo()
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2 + 0.95, x = Math.sin(a) * 3.6, z = Math.cos(a) * 3.6, h = i % 2 ? 3.4 : 4.2
-    m.prisma(0.5, 9, 1.98, 1.98 + h * 0.55, x, z, '#ffffff', 0.24).prisma(0.26, 7, 1.98, 1.98 + h * 0.93, x, z, '#ffffff', 0.05)
-    // Gotas al azar: abiertas abajo, cerradas en la punta
-    for (let k = 0; k < 130; k++) {
-      const azar = (n: number) => { const v = Math.sin(k * 127.1 + i * 311.7 + n * 74.7) * 43758.5; return v - Math.floor(v) }
-      const t = azar(1) ** 1.3, b = azar(2) * 6.283, r = (0.12 + 0.62 * (1 - t) ** 0.7) * Math.sqrt(azar(3)), e = 0.06 + 0.1 * azar(4) * (1.2 - t)
-      m.add(new THREE.OctahedronGeometry(e).scale(1, 1.7, 1), '#ffffff', x + Math.sin(b) * r, 2.05 + t * h, z + Math.cos(b) * r)
-    }
-    m.add(new THREE.CircleGeometry(0.72, 14).rotateX(-Math.PI / 2), '#e8f0f0', x, 2.02, z)
-  }
-  return m
-}
-
+/** La palma la dibuja el vivero; el modelo solo la anota en coordenadas de la ciudad. */
 export function palma(m: Modelo, x: number, y: number, z: number, h: number) {
-  m.prisma(0.34, 7, y - 0.4, y + h, x, z, '#8d7a66', 0.24).prisma(0.42, 7, y + h - 1.1, y + h, x, z, '#a08a62', 0.5)
-  // Hojas plegadas en dos, con nervio alto, folíolos y puntas colgantes.
-  for (let i = 0; i < 18; i++) {
-    const a = i * 2.4, nivel = i % 3, largo = [2.05, 3.15, 2.65][nivel]
-    const punto = (t: number, lado: number) => {
-      const ancho = .49 * Math.sin(t * Math.PI) ** .65
-      return [largo * t, t * (3.5 - nivel * .88 - 2.7 * t) - Math.abs(lado) * ancho * .55, lado * ancho]
-    }
-    const pos: number[] = []
-    for (let k = 0; k < 8; k++) for (const lado of [-1, 1]) {
-      const t = k / 8, u = (k + 1) / 8
-      const A = punto(t, 0), B = punto(u, 0), C = punto(u, lado), D = punto(t + .025, lado)
-      for (const p of lado > 0 ? [A,D,C,A,C,B] : [A,B,C,A,C,D]) pos.push(...p)
-    }
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-    g.computeVertexNormals()
-    m.add(g, ['#819547','#53773c','#42653b'][nivel], x, y + h - .14 * nivel, z, a)
-  }
+  m.plantas.push({ x, y, z, alto: h * 1.25, especie: 'palma', color: new THREE.Color().setHSL(0.22, 0.36, 0.22) })
 }
 
-/** Morelos a caballo en la Plaza Morelos: basamento de cantera rosa, bronce y palmeras. */
-export function morelos(suelo: Suelo) {
-  const m = new Modelo(), [x, n] = [1459, -273], b = suelo(x, n), z = -n, B = '#3b3a34', R = '#c78f7f'
-  m.prisma(12.5, 40, b - 1, b + 0.25, x, z, '#d9b8a8').caja(10.5, 9, b - 0.5, b + 0.75, x, z, R).caja(8.6, 7, b + 0.75, b + 1.5, x, z, CANTERA).caja(7.2, 5.4, b + 1.5, b + 3.1, x, z, R)
-  m.caja(7.6, 5.8, b + 3.1, b + 3.4, x, z, CLARA).caja(5.6, 3.8, b + 3.4, b + 8, x, z, R).caja(3.7, 3.9, b + 4.1, b + 7.3, x, z, '#2e2f30').caja(5.7, 2.5, b + 4.1, b + 7.3, x, z, '#2e2f30')
-  m.caja(6.1, 4.3, b + 8, b + 8.45, x, z, CLARA).caja(5, 3.2, b + 8.45, b + 9, x, z, B)
-  // Caballo levantado de manos, mirando al poniente
-  const y = b + 9, pieza = (g: THREE.BufferGeometry, dx: number, dy: number, dz = 0) => m.add(g, B, x + dx, y + dy, z + dz)
-  pieza(new THREE.CapsuleGeometry(0.62, 1.9, 4, 10).rotateZ(Math.PI / 2 - 0.42), 0, 2.35)
-  for (const s of [-0.32, 0.32]) {
-    pieza(new THREE.CylinderGeometry(0.26, 0.13, 1.3, 7).rotateZ(-0.35), 1.1, 1.2, s)
-    pieza(new THREE.CylinderGeometry(0.12, 0.11, 0.9, 6).rotateZ(0.25), 1.2, 0.35, s)
-    pieza(new THREE.CylinderGeometry(0.2, 0.12, 1, 6).rotateZ(-1.05), -1.35, 2.55, s)
-    pieza(new THREE.CylinderGeometry(0.1, 0.09, 0.85, 6).rotateZ(0.35), -1.75, 2, s)
-  }
-  pieza(new THREE.CylinderGeometry(0.28, 0.5, 1.5, 8).rotateZ(0.75), -1.35, 3.6)
-  pieza(new THREE.CylinderGeometry(0.15, 0.28, 0.95, 7).rotateZ(1.9), -2.15, 3.95)
-  pieza(new THREE.CylinderGeometry(0.05, 0.22, 1.5, 6).rotateZ(0.5), 1.65, 1.6)
-  // Jinete con espada
-  pieza(new THREE.CylinderGeometry(0.4, 0.3, 1.15, 9), 0.15, 3.65)
-  pieza(new THREE.SphereGeometry(0.27, 10, 8), 0.1, 4.5)
-  for (const s of [-0.5, 0.5]) pieza(new THREE.CylinderGeometry(0.17, 0.12, 1.35, 7).rotateZ(-0.25), 0, 2.6, s)
-  pieza(new THREE.CylinderGeometry(0.1, 0.1, 0.95, 6).rotateZ(1), -0.4, 4.05, -0.42)
-  pieza(new THREE.CylinderGeometry(0.1, 0.1, 0.85, 6).rotateZ(-0.3), 0.2, 3.6, 0.46)
-  pieza(new THREE.BoxGeometry(1.5, 0.05, 0.1).rotateZ(-0.5), -1.25, 4.75, -0.42)
+/** Plaza Morelos: el rellano de dos escalones, el aro de pasto con su reja y las palmeras. El monumento lo pone `Esculturas`. */
+export function plazaMorelos(suelo: Suelo) {
+  const m = new Modelo(), [x, n] = [1459, -273], b = suelo(x, n), z = -n
+  m.prisma(12.5, 48, b - 1, b + 0.16, x, z, '#b5958a').prisma(11.9, 48, b, b + 0.32, x, z, '#c4a598')
   // Aro de pasto, reja baja y palmeras
+  for (let k = 0; k < 4; k++) m.add(new THREE.LatheGeometry([[13.4, -0.4], [13.4, 0.2], [13.6, 0.27], [15.7, 0.27], [15.8, 0.2], [15.8, -0.4]].map(([r, y]) => new THREE.Vector2(r, y)), 14, (k * 7 + 0.62) * Math.PI / 14, 5.76 * Math.PI / 14), PASTO, x, b, z)
   for (let i = 0; i < 28; i++) if (i % 7) {
     const a = i * Math.PI / 14, c = Math.sin(a), s = Math.cos(a)
-    m.caja(3.4, 2.6, b - 0.6, b + 0.32, x + c * 14.6, z + s * 14.6, PASTO, a).caja(3.6, 0.05, b + 0.85, b + 0.92, x + c * 16, z + s * 16, HIERRO, a)
+    m.caja(3.6, 0.05, b + 0.85, b + 0.92, x + c * 16, z + s * 16, HIERRO, a)
     for (let k = -3; k <= 3; k++) m.caja(0.04, 0.04, b - 0.5, b + 1, x + c * 16 + s * k * 0.52, z + s * 16 - c * k * 0.52, HIERRO)
   }
   for (const [dx, dn, h] of [[-15, 9, 9], [-16, -8, 10.5], [14, 11, 8.5], [15, -9, 9.5], [-5, 18, 10], [6, 19, 8], [4, -19, 9], [-9, -18, 8.4], [22, 2, 10], [-24, 1, 9], [12, 26, 9.5], [16, -25, 10]]) palma(m, x + dx, suelo(x + dx, n + dn), -(n + dn), h)
@@ -405,7 +307,7 @@ export function cuartel(suelo: Suelo) {
   for (const [x, n] of [[2280, -545], [2319, -549], [2340, -551], [2381, -555], [2317, -571], [2341, -576]]) {
     const y = suelo(x, n)
     m.caja(1, 1, y - 0.4, y + 0.8, x, -n, OSCURA).caja(0.62, 0.62, y + 0.8, y + 4, x, -n, CANTERA).caja(0.95, 0.95, y + 4, y + 4.3, x, -n, CLARA).add(new THREE.SphereGeometry(0.32, 8, 6).scale(1, 1.4, 1), CLARA, x, y + 4.7, -n)
-    m.caja(0.7, 0.07, y + 3.6, y + 3.66, x + 0.6, -n, HIERRO).prisma(0.16, 6, y + 2.9, y + 3.4, x + 0.85, -n, '#f3dfb2', 0.24)
+    m.caja(0.7, 0.07, y + 3.6, y + 3.66, x + 0.6, -n, HIERRO).add(farola(new THREE.CylinderGeometry(0.24, 0.16, 0.5, 6)), '#f3dfb2', x + 0.85, y + 3.15, -n)
   }
   return m
 }

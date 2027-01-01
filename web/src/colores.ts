@@ -33,5 +33,10 @@ export const TONOS = MUROS.map((muros, t) => Array.from({ length: 256 }, (_, s) 
 }))
 export const PISO = [3, 4.6, 4.2, 3, 3]
 export const VANO = [3.3, 3.7, 4.3, 3.3, 3.6]
-/** Columnas de la lámina de planta baja que son locales, por fila: dos de colonia y dos del centro. */
-export const TIENDAS = [[2, 6], [3], [2, 5], [0, 1, 5]]
+/** Qué lleva cada vano de planta baja, de ocho en ocho: Ventana, puerta (D), Portón o Tienda. Dos filas de colonia y dos del centro. */
+export const PATRON = ['PDTVDPTV', 'PDVTDPVV', 'PVTVVTPV', 'TTVPVTVV']
+export const TIENDAS = PATRON.map(f => [...f].flatMap((c, i) => c === 'T' ? [i] : []))
+/** Dónde cae un paño de fachada; la caja es el edificio entero visto de lejos. */
+export const enum Planta { alta, baja, comercio, rotulo, caja }
+/** Cuarta componente de `trama`; las otras son ancho y alto del vano (en 1/25 de metro) y la semilla. */
+export const uso = (tipo: number, planta: Planta, fila = 0) => tipo + 8 * planta + 64 * fila

@@ -23,6 +23,9 @@ from zona import BLOQUE, ESTE, KX, KY, LAT0, LON0, NORTE, OESTE, OUT, RAW, SUR, 
 
 CENTRO = box(-1250, -750, 1700, 750)
 GALIBO, HONDO, SUBE, BAJA, PASO = 6.0, 5.6, 0.05, 0.062, 8
+# Vías cuyo eje en OSM pasa pegado a un muro con modelo propio: centro del ajuste, cuánto se aparta ahí y ancho si el mapa da menos carriles
+APARTA = {105482073: ((332, 1446), (2.6, 0), 7),  # Morelos Norte junto al atrio de Santiaguito, dos carriles
+          1318886709: ((4710, -869), (-0.45, -0.95), 0)}  # lateral frente a la agencia de la salida a Mil Cumbres
 xy = lambda p: ((p["lon"] - LON0) * KX, (p["lat"] - LAT0) * KY)
 clave = lambda x, y: f"{int((x - OESTE) // BLOQUE)}_{int((y - SUR) // BLOQUE)}"
 rumbo = lambda u: round(math.atan2(u[1], u[0]), 2)
@@ -32,6 +35,18 @@ PLANO = dict(cap_style="flat", join_style="round", quad_segs=3)
 def empaca_bloque(a):
     k, capas, borde, zona = a
     return k, empaca(capas, borde, zona, BLOQUE)[:2]
+
+
+def hexagono(x, y, r, giro):
+    """El ágora: lados norte y sur a lo largo del bulevar."""
+    return Polygon([(x + r * math.cos(math.radians(giro + 60 * k)), y + r * math.sin(math.radians(giro + 60 * k))) for k in range(6)])
+
+
+def claro(c):
+    if "poligono" in c:
+        return Polygon(c["poligono"]).buffer(0)
+    x, y, r = c["circulo"]
+    return Point(x, y).buffer(r, quad_segs=14).difference(Point(x, y).buffer(c.get("hueco", 0), quad_segs=14))
 
 
 def main():
@@ -62,6 +77,9 @@ def main():
                 p2.append((ps[k - 1][0] + (ps[k][0] - ps[k - 1][0]) * j / m, ps[k - 1][1] + (ps[k][1] - ps[k - 1][1]) * j / m))
             n2.append(ns[k])
             p2.append(ps[k])
+        if aparta := APARTA.get(e["id"]):
+            (cx, cy), (dx, dy), _ = aparta
+            p2 = [(x + dx * f, y + dy * f) for x, y in p2 for f in [min(1, max(0, (60 - math.dist((x, y), (cx, cy))) / 32))]]
         sentido = {"yes": 1, "-1": -1}.get(t.get("oneway"), 1 if t.get("junction") == "roundabout" else 0)
         if sentido < 0:
             n2, p2 = n2[::-1], p2[::-1]
@@ -88,7 +106,9 @@ def main():
             ancho = (7.0 if sentido else 13.6) if av == "camelinas" else 6.3
         elif re.match(SUR_COMERCIAL, nombre):
             av, ancho = "altozano", 6.8 if sentido else 8
-        crudas.append(dict(n=n2, p=p2, uno=bool(sentido), ancho=ancho, via=via, clase=(via, liga, av, bici), id=i))
+        if aparta and aparta[2]:
+            ancho = aparta[2]
+        crudas.append(dict(n=n2, p=p2, uno=bool(sentido), ancho=ancho, via=via, clase=(via, liga, av, bici), id=i, anillo=t.get("junction") == "roundabout"))
 
     def propaga(semillas, g):
         v = dict(semillas)
@@ -176,7 +196,8 @@ def main():
 
     # Separación entre los dos sentidos: de ahí sale el ancho y queda sitio para el camellón
     divididas = ("enrique", "libra", "camelinas", "altozano")
-    pares = [(t["clase"][2], LineString(t["p"])) for t in tramos if t["uno"] and t["clase"][2] in divididas]
+    suya = lambda t: t["clase"][2] if t["clase"][2] in divididas else "" if t["clase"][2] or t["clase"][1] or t["anillo"] else t["clase"][0]
+    pares = [(suya(t), LineString(t["p"])) for t in tramos if t["uno"] and suya(t)]
     arbol_p = shapely.STRtree([l for _, l in pares])
 
     def separa(l, av):
@@ -192,6 +213,25 @@ def main():
                         ds.append(math.dist(p, (q.centroid.x, q.centroid.y)))
         return float(np.median(ds)) if len(ds) * 8 > l.length * 0.5 else 0
 
+    unos = [LineString(t["p"]) for t in tramos if not t["clase"][1] and not t["anillo"]]
+    arbol_u = shapely.STRtree(unos)
+
+    def pegada(l):
+        """A qué distancia corre, hacia el mismo lado, otra vía: la lateral junto a su avenida."""
+        ds = []
+        for d in np.arange(3, l.length, 8):
+            p, u = en(l, d)
+            rayo = LineString([(p[0] - u[1] * 12, p[1] + u[0] * 12), (p[0] + u[1] * 12, p[1] - u[0] * 12)])
+            cerca = []
+            for k in arbol_u.query(rayo, predicate="intersects"):
+                q = rayo.intersection(unos[k]).centroid
+                f, o = math.dist(p, (q.x, q.y)), en(unos[k], unos[k].project(q))[1]
+                if f > 1.5 and abs(o[0] * u[0] + o[1] * u[1]) > 0.94:
+                    cerca.append(f)
+            if cerca:
+                ds.append(min(cerca))
+        return float(np.median(ds)) if len(ds) * 8 > l.length * 0.5 else 0
+
     red = []
     for t in tramos:
         l = LineString(t["p"])
@@ -201,9 +241,13 @@ def main():
         alto = max(abs(E[n]) for n in t["n"])
         hueco = libre(l, arbol_e, edificios) if alto < 1 and via != "trunk" else {1: 14, -1: 14}
         medio = max(2.3, min(t["ancho"] / 2, min(hueco.values()) - 1.1))
-        aparte = separa(l, av) if t["uno"] and av in divididas else 0
+        aparte = separa(l, suya(t)) if t["uno"] and suya(t) else 0
         if aparte:
             medio = max(min(medio, 3.4), min(medio, aparte / 2 - 0.9))
+        # Una lateral deja un separador si cabe; si no, los dos arroyos se tocan sin encimarse
+        junto = pegada(l) if not av and not liga and not t["anillo"] else 0
+        if junto and junto < medio + 4.8:
+            medio = min(medio, max(2.3, junto / 2 - 0.8 if junto > 7.4 else junto / 2))
         ancho = medio * 2
         bici = bici and ancho >= 7.5
         estaciona = av not in ("ventura", "lateral", "altozano", "camelinas") and not liga and alto < 0.3 and (av in ("garcia", "enrique") or via in ("residential", "tertiary", "unclassified") and ancho >= (5 if t["uno"] else 7.4))
@@ -216,7 +260,7 @@ def main():
             ida = [r1(eje + util / 2 * (k + 0.5) / n) for k in range(n)]
             vuelta = [r1(-eje + util / 2 * (k + 0.5) / n) for k in range(n)]
         anda = via != "trunk" and not liga and alto < 0.3
-        red.append(dict(l=l, n=t["n"], a=t["n"][0], b=t["n"][-1], medio=medio, uno=t["uno"], ida=ida, vuelta=vuelta, estaciona=estaciona, aparte=aparte, via=via, liga=liga, av=av, bici=bici,
+        red.append(dict(l=l, n=t["n"], a=t["n"][0], b=t["n"][-1], medio=medio, uno=t["uno"], ida=ida, vuelta=vuelta, estaciona=estaciona, aparte=aparte, par=bool(aparte or junto), via=via, liga=liga, av=av, bici=bici,
                         e=[E[n] for n in t["n"]], acera=[r1(min(3.4, hueco[s] - medio)) if anda else 0 for s in (1, -1)]))
     grado, radio, tipos = defaultdict(int), defaultdict(float), defaultdict(set)
     for t in red:
@@ -274,13 +318,16 @@ def main():
         encima = [suelo[k]["l"].buffer(suelo[k]["t"]["medio"] + 2, **PLANO) for k in arbol_s.query(p["l"], predicate="intersects") if not {suelo[k]["n"][0], suelo[k]["n"][-1]} & set(p["n"])]
         p["cubierta"] = unary_union([*encima, tuneles])
         huecos.append(g.difference(p["cubierta"]))
-    huecos = unary_union(huecos)
+    # Las gradas del ágora de García de León bajan del nivel del parque
+    bulevar = hechos()
+    agora = [hexagono(*h["centro"], h["radio"], h["giro"]) for h in bulevar["bulevar_hundido"]]
+    huecos = unary_union([*huecos, *agora])
     calzada = calzada.difference(huecos)
     macizo = unary_union([edificios[k] for k in arbol_e.query(calzada, predicate="dwithin", distance=30)])
     losas = unary_union([p["l"].buffer(p["t"]["medio"] + 0.5, **PLANO) for p in elevados])
     bajas = unary_union([LineString([c for c, h in zip(p["l"].coords, p["e"]) if h < 3.2]).buffer(p["t"]["medio"] + 0.6, **PLANO) for p in elevados if min(p["e"]) >= -0.25 and sum(h < 3.2 for h in p["e"]) > 1])
     # Camellones: lo que queda entre calzadas paralelas y dentro de las gazas
-    ejes = unary_union([s["l"].buffer(s["t"]["medio"], **PLANO) for s in suelo + elevados if s["t"]["av"] or s["t"]["via"] == "trunk" or s["t"]["liga"]])
+    ejes = unary_union([s["l"].buffer(s["t"]["medio"], **PLANO) for s in suelo + elevados if s["t"]["av"] or s["t"]["via"] == "trunk" or s["t"]["liga"] or s["t"]["par"]])
     cierre = ejes.buffer(17, quad_segs=2).buffer(-17, quad_segs=2)
     garcia = unary_union([s["l"].buffer(s["t"]["medio"], **PLANO) for s in suelo if s["t"]["av"] == "garcia"])
     cierre = cierre.union(garcia.buffer(24, quad_segs=2).buffer(-24, quad_segs=2))
@@ -317,9 +364,15 @@ def main():
         p = este.interpolate(d)
         q = shapely.shortest_line(p, otra).coords[-1]
         ancho = math.dist((p.x, p.y), q)
-        if ancho > 17:
+        if ancho > 17 and p.x < 3278:  # termina en la glorieta del obelisco
             f = 0.5 + 0.9 * math.sin(d / 23) * 3 / ancho
-            medios.append((p.x + (q[0] - p.x) * f, p.y + (q[1] - p.y) * f))
+            x, y = p.x + (q[0] - p.x) * f, p.y + (q[1] - p.y) * f
+            # El andador rodea fuentes, esculturas y el ágora
+            for ox, oy, radio_o, lado in bulevar["bulevar_rodeos"]:
+                if abs(x - ox) < radio_o:
+                    borde = oy + lado * math.sqrt(radio_o ** 2 - (x - ox) ** 2)
+                    y = max(y, borde) if lado > 0 else min(y, borde)
+            medios.append((x, y))
     andador, trozo = [], [medios[0]]
     for p in medios[1:]:
         if math.dist(trozo[-1], p) > 16:
@@ -327,23 +380,22 @@ def main():
             trozo = []
         trozo.append(p)
     andador = [LineString(t).simplify(0.15) for t in [*andador, trozo] if len(t) > 3]
-    camino = unary_union([l.buffer(1.9, quad_segs=3) for l in andador]).intersection(camellon.buffer(-0.6))
+    plaza = {k: unary_union([claro(c) for c in bulevar["bulevar_claros"] if c["capa"] == k]).intersection(camellon.buffer(-0.3)) for k in ("concreto", "cantera")}
+    glorietas = unary_union([Point(c["circulo"][:2]).buffer(c["circulo"][2]) for c in bulevar["bulevar_claros"] if "hueco" in c])
+    camino = unary_union([unary_union([l.buffer(1.9, quad_segs=3) for l in andador]).difference(glorietas), plaza["concreto"]]).buffer(0.5).buffer(-0.5).intersection(camellon.buffer(-0.3)).difference(plaza["cantera"])
     juegos = []
     for l in andador:
         for d in np.arange(70, l.length - 30, 230):
             p, u = en(l, d)
             q = Point(p[0] - u[1] * 6.4, p[1] + u[0] * 6.4)
-            if camellon.contains(q.buffer(4.6)):
-                juegos.append((q.x, q.y, len(juegos) % 3, rumbo(u)))
-    mayor = max(andador, key=lambda l: l.length)
-    (ax, ay), au = en(mayor, mayor.length * 0.42)
-    arco = [r1(ax), r1(ay), rumbo(au)]
+            if camellon.contains(q.buffer(4.6)) and not any(z.dwithin(q, 5.5) for z in plaza.values()) and not any(z.dwithin(q, 6) for z in agora):
+                juegos.append((q.x, q.y, len(juegos) % 2, rumbo(u)))
     arenero = unary_union([Point(x, y).buffer(5, quad_segs=4) for x, y, *_ in juegos]).intersection(camellon.buffer(-0.5)).difference(camino) if juegos else Polygon()
-    verde = camellon.difference(unary_union([camino, arenero]))
+    verde = camellon.difference(unary_union([camino, arenero, plaza["cantera"]]))
     canto = calzada.buffer(0.24, quad_segs=2).difference(calzada).difference(unary_union([huecos.buffer(0.3), losas]))
     amarillo = canto.intersection(camellon.buffer(0.5))
     bordillo = canto.difference(amarillo)
-    banqueta, verde, camino = banqueta.difference(canto), verde.difference(canto), camino.difference(canto)
+    banqueta, verde, camino, cantera = banqueta.difference(canto), verde.difference(canto), camino.difference(canto), plaza["cantera"].difference(canto)
 
     blanca, ambar, cebras, ciclista = [], [], [], []
     for t in red:
@@ -393,7 +445,7 @@ def main():
     blanca, ambar = unary_union(blanca).intersection(pinta), unary_union(ambar).intersection(pinta)
 
     hito("pintura")
-    capas = [calzada, banqueta, arenero, verde, bordillo, blanca, ambar, amarillo, unary_union(ciclista).intersection(pinta), camino]
+    capas = [calzada, banqueta, arenero, verde, bordillo, blanca, ambar, amarillo, unary_union(ciclista).intersection(pinta), *[Polygon()] * 3, camino, cantera]
     for c in capas:
         shapely.prepare(c)
     contorno = calzada.simplify(0.04).boundary
@@ -416,7 +468,9 @@ def main():
 
     hito("cortes")
     # El suelo de cada bloque se abre donde hay zanja, y sus árboles dejan libre lo que ahora es calle o andador
-    despeje = prep(unary_union([calzada.buffer(0.6), losas, huecos, camino.buffer(0.8), Point(arco[:2]).buffer(7), *(Point(x, y).buffer(8) for x, y, *_ in juegos)]))
+    despeje = prep(unary_union([calzada.buffer(0.6), losas, huecos, camino.buffer(0.8), cantera.buffer(0.8), *(Point(x, y).buffer(8) for x, y, *_ in juegos)]))
+    # El brocal del ágora tapa el margen que necesita el lienzo del suelo, que es más burdo
+    suelo_abierto = unary_union([huecos.simplify(0.1), *(z.buffer(0.6) for z in agora)])
     for k, b in bloques.items():
         i, j = map(int, k.split("_"))
         x0, y0 = OESTE + i * BLOQUE, SUR + j * BLOQUE
@@ -424,7 +478,7 @@ def main():
         ox, oy = OESTE + int(k.split("_")[0]) * BLOQUE, SUR + int(k.split("_")[1]) * BLOQUE
         ternas = [b["t"][q:q + 3] for q in range(0, len(b["t"]), 3)]
         b["t"] = [v for a in ternas if not despeje.contains(Point(ox + a[0] / 10, oy + a[1] / 10)) for v in a]
-        for p in partes(shapely.clip_by_rect(huecos.simplify(0.1), x0 - 5, y0 - 5, x0 + BLOQUE + 5, y0 + BLOQUE + 5)):
+        for p in partes(shapely.clip_by_rect(suelo_abierto, x0 - 5, y0 - 5, x0 + BLOQUE + 5, y0 + BLOQUE + 5)):
             anillos = []
             for borde in (p.exterior, *p.interiors):
                 q = [(round((x - x0) * 10), round((y - y0) * 10)) for x, y in borde.coords[:-1]]
@@ -478,15 +532,6 @@ def main():
         salida_e.append([r1(m), rojo, ps, *barandal, cubre, pilas, t["rayas"], clave(*l.interpolate(0.5, normalized=True).coords[0])])
     print("elevados", len(salida_e), "zanjas", round(huecos.area), "m2")
 
-    # Puentes peatonales
-    peatonales = []
-    arbol_t = shapely.STRtree([t["l"] for t in red if t["via"] == "trunk"])
-    for e in osm:
-        if e["type"] == "way" and e.get("tags", {}).get("highway") in ("footway", "pedestrian") and puente(e["tags"]) and len(e["geometry"]) > 1:
-            l = LineString([xy(p) for p in e["geometry"]])
-            if l.length > 25 and len(arbol_t.query(l, predicate="crosses")):
-                peatonales.append([round(v * 10) for p in l.simplify(0.5).coords for v in p])
-
     hito("puentes")
     # ---------- red para el tráfico ----------
     ids, nodos = {}, []
@@ -499,15 +544,26 @@ def main():
 
     delta = lambda pts: [int(v) for v in np.diff(np.round(np.array(pts) * 10).astype(int), axis=0, prepend=np.zeros((1, 2), int)).ravel()]
     calles = []
-    for t in red:
+    for m, t in enumerate(red):
         l = t["l"]
-        s = l.simplify(0.15)
-        c = [nodo_red(t["a"]), nodo_red(t["b"]), r1(t["medio"]), t["ida"], t["vuelta"], t["corte"], t["acera"], delta(s.coords)]
-        if max(map(abs, t["e"])) > 0.05:
-            # Altura en centímetros cada 10 m
-            d = np.r_[0, np.cumsum([math.dist(a, b) for a, b in zip(l.coords, l.coords[1:])])]
-            c.append([round(float(v) * 100) for v in np.interp(np.arange(0, l.length + 10, 10), d, t["e"])])
-        calles.append(c)
+        alto = max(map(abs, t["e"])) > 0.05
+        d = np.r_[0, np.cumsum([math.dist(a, b) for a, b in zip(l.coords, l.coords[1:])])]
+        # Una vía de varios kilómetros va en trozos: el visor reparte autos y gente según el centro de cada uno
+        n = max(1, round(l.length / 350))
+        for k in range(n):
+            s0, s1 = l.length * k / n, l.length * (k + 1) / n
+            trozo = substring(l, s0, s1) if n > 1 else l
+            puntas = []
+            for q, orilla, p in ((k, t["a"], trozo.coords[0]), (k + 1, t["b"], trozo.coords[-1])):
+                if 0 < q < n:
+                    orilla = ("trozo", m, q)
+                    lugar[orilla] = p
+                puntas.append(nodo_red(orilla))
+            c = [*puntas, r1(t["medio"]), t["ida"], t["vuelta"], [t["corte"][0] if k == 0 else 0, t["corte"][1] if k == n - 1 else 0], t["acera"], delta(trozo.simplify(0.15).coords)]
+            if alto:
+                # Altura en centímetros cada 10 m
+                c.append([round(float(v) * 100) for v in np.interp(s0 + np.arange(0, trozo.length + 10, 10), d, t["e"])])
+            calles.append(c)
     puntos, pasos = [], []
     for l in andador:
         n = max(2, round(l.length / 9))
@@ -573,7 +629,7 @@ def main():
     # Árboles en los camellones: arboleda densa en García de León, más abierta en el Periférico
     zona_g = prep(garcia.buffer(20))
     palmas_a = shapely.STRtree([Point(q[:2]) for q in palmas])
-    camino_p, juegos_p = prep(camino.buffer(0.7)), [Point(x, y) for x, y, *_ in juegos]
+    camino_p, juegos_p = prep(unary_union([camino, cantera]).buffer(0.9)), [Point(x, y) for x, y, *_ in juegos]
     for g in partes(verde):
         if g.area < 14:
             continue
@@ -588,7 +644,7 @@ def main():
                     continue
                 enr = palmas_a.query(p, predicate="dwithin", distance=24).size > 0
                 if paso < 7 and not enr:
-                    if not camino_p.contains(p) and all(p.distance(j) > 8 for j in juegos_p) and math.dist((x, y), arco[:2]) > 7:
+                    if not camino_p.contains(p) and all(p.distance(j) > 8 for j in juegos_p) and all(math.dist((x, y), v[:2]) > v[2] for v in bulevar["bulevar_abierto"]):
                         arboles.append([r1(x), r1(y), r1(random.uniform(8, 13))])
                 elif random.random() < 0.62:
                     (arbustos if enr or random.random() < 0.3 else arboles).append([r1(x), r1(y), r1(random.uniform(4.5, 8.5))])
@@ -631,10 +687,12 @@ def main():
             q = (p[0] - s * u[1] * 1.5, p[1] + s * u[0] * 1.5)
             if i % 2 == 0:
                 bancas.append([r1(q[0]), r1(q[1]), rumbo((s * u[1], -s * u[0]))])
+    ocupa = prep(unary_union([glorietas, *(z.buffer(0.6) for z in agora), *(Point(q[1:3]).buffer(9.5 if q[0] == "hexagonal" else 3) for q in bulevar["bulevar_piezas"])]))
+    faroles, bancas = ([a for a in lista if not ocupa.contains(Point(a[:2]))] for lista in (faroles, bancas))
     # Arriates junto al andador y en las islas de Enrique Ramírez. Se descartan
     # los tramos que invaden la circulación, las bancas o las áreas de juego.
     jardines = []
-    pasos_libres = unary_union([Point(arco[:2]).buffer(6), arenero.buffer(1), *(Point(a[:2]).buffer(2) for a in bancas + faroles)])
+    pasos_libres = unary_union([cantera.buffer(1), glorietas, arenero.buffer(1), *(Point(a[:2]).buffer(2) for a in bancas + faroles)])
     jardin = prep(verde.buffer(-.61).difference(pasos_libres))
     for l in andador:
         for lado in (-1, 1):
@@ -686,13 +744,16 @@ def main():
             if not len(estorbo.query(caja, predicate="intersects")) and not calzada.intersects(caja) and not len(arbol_v.query(caja.buffer(5), predicate="intersects")):
                 gasolineras.append([r1(x + dx), r1(y + dy), rumbo(u)])
                 break
-    # Obras de arte mapeadas en el parque lineal y fuentes de las glorietas cercanas
-    parque, orilla = prep(garcia.buffer(25)), prep(ejes.buffer(20))
-    cerca = garcia.buffer(30).union(ejes.buffer(12))
+    orilla = prep(ejes.buffer(20))
     fijo = lambda *v: [(e, centro_de(e)) for e in sueltos if any(e.get("tags", {}).get(k) == w for k, w in v)]
-    esculturas = [[r1(p[0]), r1(p[1]), e["tags"].get("name", "")] for e, p in fijo(("tourism", "artwork")) if parque.contains(Point(p)) and camellon.contains(Point(p))]
-    fuentes = [[r1(p[0]), r1(p[1])] for e, p in fijo(("amenity", "fountain")) if cerca.contains(Point(p))]
-    arboles = [a for a in arboles if all(math.dist(a[:2], f) > 9.5 for f in fuentes)]
+    # Setos dorados alrededor del ancla y del obelisco
+    setos, cabe = [], prep(verde.buffer(-0.55))
+    for x, y, radio_s in bulevar["bulevar_setos"]:
+        n = round(2 * math.pi * radio_s / 0.72)
+        for k in range(n):
+            q = (x + radio_s * math.cos(2 * math.pi * k / n), y + radio_s * math.sin(2 * math.pi * k / n))
+            if cabe.contains(Point(q)):
+                setos.append([r1(q[0]), r1(q[1])])
     # Donde hay un modelo propio el arbolado lo pone el modelo
     vacios, plazas = hechos()["sin_arboles"], [box(*z) for z in hechos()["sin_relleno"]]
     limpio = lambda lista: [a for a in lista if all(math.dist(a[:2], q[:2]) > q[2] for q in vacios)]
@@ -706,12 +767,12 @@ def main():
     celdas = sorted({(int((p[0] - OESTE) // 200)) * 100 + int((p[1] - SUR) // 200) for p in nodo.values()})
     cosas = dict(faroles=faroles, luminarias=luminarias, estacionados=estacionados, bancas=bancas, semaforos=semaforos, fuentes=[], estatuas=[], paradas=paradas, mesas=[], portales=[],
                  arboles=arboles, palmas=palmas, arbustos=arbustos, jardines=jardines, anuncios=anuncios, senales=senales, gasolineras=gasolineras, juegos=[[r1(x), r1(y), k, r] for x, y, k, r in juegos],
-                 esculturas=esculturas, surtidores=fuentes, elevados=salida_e, peatonales=peatonales)
-    salida = dict(origen=[OESTE, SUR], escala=ESCALA, nodos=nodos, calles=calles, puntos=delta(puntos), pasos=pasos, celdas=celdas, bloques=[k for k, *_ in tareas], arco=arco, **cosas)
+                 esculturas=[p for p in bulevar["bulevar_piezas"] if camellon.contains(Point(p[1:3])) or print("fuera del camellón", p)], setos=setos, elevados=salida_e, peatonales=[])  # los puentes peatonales los pone pasos.py
+    salida = dict(origen=[OESTE, SUR], escala=ESCALA, nodos=nodos, calles=calles, puntos=delta(puntos), pasos=pasos, celdas=celdas, bloques=[k for k, *_ in tareas], agora=bulevar["bulevar_hundido"][0], **cosas)
     indice = json.loads((OUT / "indice.json").read_text())
     (OUT / "indice.json").write_text(json.dumps({**indice, "avenidas": salida["bloques"]}, separators=(",", ":")))
     (OUT / "avenidas.json").write_text(json.dumps(salida, separators=(",", ":"), ensure_ascii=False))
-    print("tramos", len(red), "nodos", len(nodos), {k: len(v) for k, v in cosas.items() if v}, "KB", (OUT / "avenidas.json").stat().st_size // 1000, esculturas)
+    print("tramos", len(red), "nodos", len(nodos), {k: len(v) for k, v in cosas.items() if v}, "KB", (OUT / "avenidas.json").stat().st_size // 1000)
 
 
 if __name__ == "__main__":

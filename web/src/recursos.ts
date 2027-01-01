@@ -9,5 +9,9 @@ export function abreRecursos(renderer: THREE.WebGLRenderer) {
   ktx2 = new KTX2Loader().setTranscoderPath('./basis/').detectSupport(renderer)
   gltf = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder)
 }
+let muestra: () => void
+/** Se cumple cuando ya llegó lo de la primera vista. Lo pesado que no se distingue desde ahí espera a esto para no estorbarle en la red. */
+export const primeraVista = new Promise<void>(r => { muestra = r })
+export const yaSeVe = () => muestra()
 export const leeTextura = (ruta: string) => ktx2.loadAsync(ruta)
-export const leeModelo = (ruta: string) => gltf.loadAsync(ruta).then(g => g.scene)
+export const leeModelo = (ruta: string) => gltf.loadAsync(ruta).then(g => Object.assign(g.scene, { animations: g.animations }))
