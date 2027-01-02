@@ -27,7 +27,7 @@ La dirección acepta `?hora=17:30` (o `dia`, `tarde` y `noche`), `?2d` para abri
 
 Los botones **Caminar** y **Manejar** ponen a una persona o un auto donde se está mirando. Se mueven con `W` `A` `S` `D` o las flechas, y arrastrar mira alrededor. `Mayús` corre, `Espacio` frena, `E` sube o baja del auto, `V` cambia a primera persona, `C` cambia de persona o de auto, la rueda acerca la cámara y `Esc` sale. En pantallas táctiles hay una palanca.
 
-`node herramientas/comprobar.mjs URL` revisa en tamaño de celular los controles (norte, 2D, hora y recorridos), la carga, el tráfico y los peatones, el dibujo en reposo, el buscador, la carga por bloques, los autos de banqueta, los pasos a desnivel, la continuidad de los carriles de Ventura Puente en el límite del centro y los modos de caminar y manejar. Corre cinco partes a la vez (`inicio`, `avenidas`, `buscador`, `controles` y `andar`); para repetir una sola, agrega su nombre al final.
+`node herramientas/comprobar.mjs URL` revisa en tamaño de celular los controles (norte, 2D, hora y recorridos), la carga, el tráfico y los peatones, el dibujo en reposo, el buscador, la carga por bloques, los autos de banqueta, los pasos a desnivel, la continuidad de los carriles de Ventura Puente en el límite del centro, los modos de caminar y manejar, que todo vuelva si el celular quita los gráficos y que Atrás cierre lo abierto. Corre seis partes a la vez (`inicio`, `avenidas`, `buscador`, `controles`, `andar` y `visita`); para repetir una sola, agrega su nombre al final.
 
 `node herramientas/revisar-autos.mjs` recorre todos los autos estacionados de la ciudad y avisa si alguno queda sobre una casa, un área verde, un camellón u otro auto. También cuenta los tramos de carril que rozan una casa. Con `--lista` da las coordenadas y con `--corrige` quita los que vienen en los datos.
 
@@ -64,6 +64,8 @@ Fuera del centro, `pipeline/plazas.py` convierte las alturas satelitales en los 
 Los árboles, las palmas y los setos de toda la ciudad los dibuja `arboles.ts` (el «vivero»): de cerca, ramas y racimos de hojas; a media distancia, menos racimos; de lejos, un retrato del árbol según la dirección de la cámara. Las ocho formas salen de `pipeline/modelos/arboles`. Cualquier parte del visor siembra con `arboleda(hojas, lista)` y los modelos anotan los suyos en `Modelo.plantas`. `bulevar.ts` arma las plazas y coloca las esculturas de García de León; sus lugares están en `pipeline/conocidos/bulevar.json` y pasan por `pipeline/avenidas.py`.
 
 Los edificios reconocibles fuera de `monumentos.ts` y `modernos.ts` viven en `web/src/conocidos/`. Cada `zona-*.ts` exporta una lista `OBRAS` y `taller.ts` da las piezas comunes: muros, portales, retículas de ventanas, bóvedas, torres y árboles. Se arman de uno en uno, primero el más cercano; el detalle fino se agrega al acercarse. El archivo del mismo nombre en `pipeline/conocidos/` dice qué huellas genéricas se quitan o recortan para dejarles lugar.
+
+`visita.ts` cuida la visita con un celular: repone la ciudad cuando el sistema le quita los gráficos al cambiar de app, y hace que Atrás cierre lo que está abierto.
 
 `lugares.ts` reúne los lugares destacados por tipo. El panel Lugares filtra por tipo y el buscador los pone primero. Las etiquetas de hoteles, restaurantes y agencias salen de cerca, o al elegir su tipo en el panel.
 

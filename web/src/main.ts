@@ -28,6 +28,7 @@ import { horizonte } from './terreno'
 import { cargaMateriales } from './textura'
 import { abreVehiculos, type Bulto, une } from './vehiculos'
 import { abreGente } from './gente'
+import { cierraConAtras, cuidaGraficos, vistaGuardada } from './visita'
 import type { DatosCentro } from './trafico'
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
@@ -437,18 +438,35 @@ async function iniciar() {
   })
   $('#inicio').onclick = () => elige(null)
   $('#cerrar').onclick = () => { ficha.hidden = true }
+  cierraConAtras(ficha, () => { ficha.hidden = true })
+  for (const k of ['rutas', 'lugares'] as const) cierraConAtras($('#' + k), () => abre(null))
+  cierraConAtras($('#reproductor'), () => recorridos?.cierra())
+  cierraConAtras($('#calle'), () => andar?.sal())
+  cierraConAtras($('#hallazgos'), () => $('#buscador input').blur())
+  cierraConAtras($('#creditos'), () => $('#creditos').removeAttribute('open'))
+
+  const vuelta = vistaGuardada<{ pose: Pose; plano: boolean; hora: number }>()
+  cuidaGraficos(renderer.domElement, () => ({ pose: camara.pose, plano: camara.plano, hora }), () => {
+    // Three.js vuelve a subir mallas y texturas. Falta lo que solo vivía en la tarjeta gráfica
+    entorno.pon(luz, true)
+    ciudad.repinta()
+    nombres?.olvida()
+    renovarSombra = true
+    pide()
+  })
 
   const q = new URLSearchParams(location.search)
   document.body.classList.toggle('limpio', q.has('limpio'))
   ajusta()
-  ponHora(leeHora(q.get('hora')) ?? PREDETERMINADAS.dia)
-  if (q.has('2d')) ponPlano(true, true)
+  ponHora(vuelta?.hora ?? leeHora(q.get('hora')) ?? PREDETERMINADAS.dia)
+  if (vuelta?.plano ?? q.has('2d')) ponPlano(true, true)
   const pedido = () => location.hash.match(/^#recorrido-(.+)/)?.[1]
   const lugarPedido = () => LUGARES.find(l => l.id === location.hash.slice(1)) ?? null
-  const rutaInicial = pedido()
+  const rutaInicial = vuelta ? undefined : pedido()
   elige(lugarPedido(), true)
   addEventListener('hashchange', () => { const r = pedido(); andar?.sal(false); if (!r || !recorridos?.abre(r)) elige(lugarPedido()) })
   if (q.has('ciudad')) irA(VISTAS.ciudad, true)
+  if (vuelta) camara.pon(vuelta.pose)
   sucio = false
   cuadro(performance.now())
   const lejos = (q.has('ciudad') ? Promise.resolve() : primeraVista).then(() => ciudad.cargaLejos()).catch(e => console.error('Sin edificios lejanos', e))

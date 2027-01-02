@@ -107,7 +107,8 @@ kbd { padding: 1px 5px; font: 600 12px/1.3 inherit; border-radius: 4px; box-shad
 .etiqueta { pointer-events: auto; position: absolute; left: 0; top: 0; visibility: hidden; padding: 4px 9px; font-size: 13px; font-weight: 600; white-space: nowrap; background: var(--papel); border-radius: 6px }
 #nombres { position: fixed; inset: 0; overflow: hidden; pointer-events: none; font: 600 12px/14px 'Avenir Next', Avenir, 'Segoe UI', system-ui, sans-serif; letter-spacing: .4px }
 #nombres span { position: absolute; left: 0; top: 0; white-space: nowrap; color: #fffaf2; text-shadow: 0 0 3px #2b211de6, 0 0 2px #2b211de6, 0 1px 1px #2b211d99 }
-#carga { position: fixed; z-index: 10; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; background: #f0ddcf; font: 24px/1.3 'Iowan Old Style', Palatino, Georgia, serif; transition: opacity .5s, visibility .5s }
+#carga { position: fixed; z-index: 10; inset: 0; display: grid; place-items: center; align-content: center; gap: 20px; padding: 24px; text-align: center; background: #f0ddcf; font: 24px/1.3 'Iowan Old Style', Palatino, Georgia, serif; transition: opacity .5s, visibility .5s }
+#carga button { min-height: 48px; padding: 0 22px; background: var(--cantera); color: var(--papel); border-radius: 8px }
 .listo #carga { opacity: 0; visibility: hidden }
 .limpio :is(header, #reloj, #aqui, #mandos, #panel, #etiquetas, #nombres) { display: none }
 @media (max-width: 860px) {

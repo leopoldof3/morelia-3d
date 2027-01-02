@@ -1,5 +1,5 @@
 // Comprueba en tamaño de celular la carga, el movimiento, el reposo, el tráfico y la interacción.
-// Uso: node herramientas/comprobar.mjs URL [inicio] [avenidas] [buscador] [controles] [andar]. Sin partes corre todas, cada una en su página y a la vez.
+// Uso: node herramientas/comprobar.mjs URL [inicio] [avenidas] [buscador] [controles] [andar] [visita]. Sin partes corre todas, cada una en su página y a la vez.
 import { chromium } from 'playwright-core'
 const [url, ...elegidas] = process.argv.slice(2)
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu'] })
@@ -206,6 +206,40 @@ const PARTES = {
     const enlace = await page.evaluate(() => !morelia.andar.activo && document.querySelector('#ficha h2').textContent)
     return [{ pie, auto, casas, desborde, fuera, enlace }, pie.titulo === 'Caminando' && pie.reposo === 0 && pie.metros > 1.5 && auto.titulo === 'Manejando' && auto.metros > 3 && !casas && !desborde
       && fuera.libre && fuera.reposo === 0 && enlace === 'Las Tarascas']
+  },
+  // Si el celular quita los gráficos un momento, todo vuelve igual. Atrás cierra lo abierto sin mover la cámara, y con nada abierto sale
+  async visita({ page, elige, llega }) {
+    await page.locator('#vida').tap()
+    const foto = async () => (await page.screenshot()).toString('base64')
+    const mira = () => page.evaluate(() => ({ abierto: ['ficha', 'rutas', 'lugares', 'reproductor', 'calle'].filter(k => !document.querySelector('#' + k).hidden).join(), camara: morelia.camera.position.toArray().map(Math.round).join() }))
+    const atras = async () => {
+      const antes = await mira()
+      await page.goBack(); await page.waitForTimeout(300)
+      const ahora = page.url() === 'about:blank' ? {} : await mira()
+      return [antes.abierto, ahora.abierto === '' && ahora.camara === antes.camara]
+    }
+    // Junto al estadio casi todo es suelo pintado, que no vuelve solo
+    await elige('Estadio Morelos'); await llega(); await page.waitForTimeout(1500)
+    const antes = await foto()
+    await page.evaluate(() => { const g = document.querySelector('#vista').getContext('webgl2').getExtension('WEBGL_lose_context'); g.loseContext(); setTimeout(() => g.restoreContext(), 500) })
+    await page.waitForTimeout(1500); await llega(); await page.waitForTimeout(1500)
+    const cambio = await page.evaluate(async fotos => {
+      const [a, b] = await Promise.all(fotos.map(async f => {
+        const i = await createImageBitmap(await (await fetch('data:image/png;base64,' + f)).blob()), g = new OffscreenCanvas(390, 844).getContext('2d')
+        g.drawImage(i, 0, 0, 390, 844)
+        return g.getImageData(0, 0, 390, 844).data
+      }))
+      let n = 0
+      for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 60) n++
+      return n / (a.length / 4)
+    }, [antes, await foto()])
+    const cierra = [await atras()]
+    for (const k of ['rutas', 'lugares']) { await page.locator('#abre-' + k).tap(); cierra.push(await atras()) }
+    await page.locator('#abre-rutas').tap(); await page.locator('#rutas button').first().tap(); await page.locator('#pausa').tap(); await llega(); cierra.push(await atras())
+    // Cerrar con su botón no deja un paso de más
+    await elige('Las Tarascas'); await page.locator('#cerrar').tap(); await page.waitForTimeout(300)
+    await page.goBack()
+    return [{ cambio, cierra, sale: page.url() }, cambio < 0.01 && cierra.map(c => c[0]).join() === 'ficha,rutas,lugares,reproductor' && cierra.every(c => c[1]) && page.url() === 'about:blank']
   },
 }
 const resultados = await Promise.all((elegidas.length ? elegidas : Object.keys(PARTES)).map(async nombre => {
