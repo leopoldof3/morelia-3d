@@ -293,6 +293,9 @@ export class Ciudad {
     if (caja) caja.visible = true
   }
 
+  /** Suelta los bloques cercanos para que se armen otra vez: su suelo pintado solo queda en la tarjeta gráfica, y se pierde con ella. */
+  repinta() { for (const [k, c] of this.cerca) this.quita(k, c) }
+
   /** Cuánto pesa la imagen satelital en el bloque. En las orillas se promedia con los vecinos para que no se note el corte. */
   private velo(clave: string) {
     const n = 33, c = document.createElement('canvas'), [i, j] = clave.split('_').map(Number), casas = this.indice.casas

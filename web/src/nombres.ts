@@ -94,6 +94,8 @@ export class Nombres {
     }
     this.sinSonda = siguen.size > 0
   }
+  /** Las preguntas de antes de perder los gráficos ya no sirven. */
+  olvida() { for (const s of this.sondas) { s.consulta = null; s.espera = false } }
   /** Recoge las respuestas y, si algo cambió, acomoda otra vez los letreros sin volver a dibujar la ciudad. */
   private recoge = () => {
     this.reloj = 0
